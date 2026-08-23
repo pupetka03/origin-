@@ -102,14 +102,17 @@ public:
                 if (*i + 2 < text.size() && text[*i+2] == "(") {
                     if (text[*i+3] != ")") {
                         typ->podoba = text[*i+3];
-                        (*i)+= 6;
                     } else {
                         typ->podoba = "false";
-                        (*i)+= 5;
                     }
                 } else {
                     typ->podoba = "false";
-                        (*i) += 3;
+                }
+                while (*i < text.size() && text[*i] != "{") {
+                    (*i)++;
+                }
+                if (*i < text.size() && text[*i] == "{") {
+                    (*i)++;
                 }
                 typ->body = parse_block(i, text);
                 nodes.push_back(typ);
@@ -200,46 +203,15 @@ public:
                     }
                 } 
 
-                    if (*i + 1 < text.size() && text[*i + 1] == "(") {
-                        Call_func call;
-                        call.name = text[*i]; 
-                        (*i) = (*i) + 2;
-                        
-                        int depth = 1;
-                        string current_arg = "";
-                        while (*i < text.size() && depth > 0) {
-                            if (text[*i] == "(") {
-                                depth++;
-                                current_arg += text[*i];
-                            } else if (text[*i] == ")") {
-                                depth--;
-                                if (depth > 0) {
-                                    current_arg += text[*i];
-                                }
-                            } else if (text[*i] == "," && depth == 1) {
-                                if (!current_arg.empty()) {
-                                    call.arg_func.push_back(current_arg);
-                                    current_arg = "";
-                                }
-                            } else if (text[*i] != " ") {
-                                if (!current_arg.empty() && 
-                                    isalnum(static_cast<unsigned char>(current_arg.back())) && 
-                                    isalnum(static_cast<unsigned char>(text[*i][0]))) {
-                                    current_arg += " ";
-                                }
-                                current_arg += text[*i];
-                            }
-                            (*i)++;
-                        }
-                        if (!current_arg.empty()) {
-                            call.arg_func.push_back(current_arg);
-                        }
-                        variables.func.push_back(call);
-                    } else {
+                    if (equals_idx != -1 || is_untyped || is_subscript_assign) {
                         while (*i < text.size() && text[*i] != "\n") {
                             variables.value.push_back(text[*i]);
                             (*i)++;
                         }
+                        if (*i < text.size() && text[*i] == "\n") {
+                            (*i)++;
+                        }
+                    } else {
                         if (*i < text.size() && text[*i] == "\n") {
                             (*i)++;
                         }
@@ -292,8 +264,13 @@ public:
 
     AST create_import(const string &file) {
         AST import; Lexer Lex;
-        //cout << file << endl;
         ifstream ReadFile(file + ".ori");
+        if (!ReadFile.is_open()) {
+            ReadFile.open("self_hosted/" + file + ".ori");
+        }
+        if (!ReadFile.is_open()) {
+            ReadFile.open("libraries/" + file + ".ori");
+        }
         if (!ReadFile.is_open()) {
             cout << "Error: cannot open file " << file << endl;
             return import;
@@ -320,21 +297,38 @@ public:
 
         (*i)++; Func.name = text[*i]; (*i)++;
 
+        while (*i < text.size() && (text[*i] == " " || text[*i] == "\n")) (*i)++;
         
-        
-        if (text[*i] == "(") {
+        if (*i < text.size() && text[*i] == "(") {
             (*i)++;
-            while(text[*i] != ")") {
-                if (text[*i] != "," && text[*i] != " ") {
+            while (*i < text.size() && text[*i] != ")") {
+                if (text[*i] != "," && text[*i] != " " && text[*i] != "\n") {
                     string arg_name = text[*i];
                     string arg_type = "";
                     (*i)++;
+                    while (*i < text.size() && (text[*i] == " " || text[*i] == "\n")) (*i)++;
                     // Check for optional type annotation: name -> Type
                     if (*i + 1 < text.size() && text[*i] == "-" && text[*i+1] == ">") {
                         (*i) += 2; // skip ->
-                        while (*i < text.size() && text[*i] == " ") (*i)++;
-                        if (*i < text.size() && text[*i] != "," && text[*i] != ")") {
-                            arg_type = text[*i];
+                        while (*i < text.size() && (text[*i] == " " || text[*i] == "\n")) (*i)++;
+                        int bracket_depth = 0;
+                        while (*i < text.size()) {
+                            if (text[*i] == "(" || text[*i] == "[" || text[*i] == "<") {
+                                bracket_depth++;
+                                arg_type += text[*i];
+                            } else if (text[*i] == ")" || text[*i] == "]" || text[*i] == ">") {
+                                if (bracket_depth == 0 && text[*i] == ")") break;
+                                if (bracket_depth > 0) {
+                                    bracket_depth--;
+                                    arg_type += text[*i];
+                                } else {
+                                    break;
+                                }
+                            } else if (text[*i] == "," && bracket_depth == 0) {
+                                break;
+                            } else if (text[*i] != " " && text[*i] != "\n") {
+                                arg_type += text[*i];
+                            }
                             (*i)++;
                         }
                     }
@@ -343,15 +337,19 @@ public:
                     continue; // already advanced i
                 }
                 (*i)++;
-            } (*i)++;
+            }
+            if (*i < text.size() && text[*i] == ")") {
+                (*i)++;
+            }
 
             if (Func.arg_func.empty()) {
                 Func.arg_func.push_back(" ");
                 Func.arg_types.push_back("");
             }
 
+            while (*i < text.size() && (text[*i] == " " || text[*i] == "\n")) (*i)++;
             
-            if (*i < text.size() && text[*i] == "-" && text[*i+1] == ">") {
+            if (*i + 1 < text.size() && text[*i] == "-" && text[*i+1] == ">") {
                 (*i) = *i + 2;
                 
                 while (*i < text.size() && text[*i] != "{") {
@@ -388,7 +386,7 @@ public:
                                     current_type = "";
                                 }
                             }
-                            else if (text[*i] != " ") {
+                            else if (text[*i] != " " && text[*i] != "\n") {
                                 current_type += text[*i];
                             }
                             (*i)++;
@@ -396,7 +394,7 @@ public:
                         without_auto.push_back(args);
                     }
 
-                    else if (text[*i] != "||" && text[*i] != " ") {
+                    else if (text[*i] != "||" && text[*i] != " " && text[*i] != "\n") {
                         if (*i + 2 < text.size() && text[*i + 1] == "[" && text[*i + 2] == "]") {
                             without_auto.push_back({"_list<" + text[*i] + ">"});
                             (*i) = (*i) + 3;
@@ -416,6 +414,7 @@ public:
                 }
             }
 
+            while (*i < text.size() && (text[*i] == " " || text[*i] == "\n")) (*i)++;
 
             if (*i < text.size() && text[*i] == "{") {
                 (*i)++; 

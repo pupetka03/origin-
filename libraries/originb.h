@@ -421,6 +421,13 @@ inline bool is_space(const std::string& s) {
     return !s.empty() && std::isspace(static_cast<unsigned char>(s[0]));
 }
 
+inline bool is_alnum(char c) {
+    return std::isalnum(static_cast<unsigned char>(c));
+}
+inline bool is_alnum(const std::string& s) {
+    return !s.empty() && std::isalnum(static_cast<unsigned char>(s[0]));
+}
+
 inline std::string riadok_replace(std::string text, const std::string& old_str, const std::string& new_str) {
     if (old_str.empty()) return text;
     size_t pos = 0;
@@ -429,6 +436,13 @@ inline std::string riadok_replace(std::string text, const std::string& old_str, 
         pos += new_str.length();
     }
     return text;
+}
+
+inline std::string riadok_trim(const std::string& s) {
+    size_t first = s.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return "";
+    size_t last = s.find_last_not_of(" \t\r\n");
+    return s.substr(first, (last - first + 1));
 }
 
 inline myArray<std::string> riadok_split(const std::string& text, const std::string& delimiter) {

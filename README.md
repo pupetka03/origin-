@@ -151,6 +151,17 @@ numbers.append(4)
 # Getting list size / Отримання розміру списку
 size = numbers.size()
 
+# Removing element by index / Видалення елемента за індексом
+numbers.erase(0)
+
+# Clearing list / Очищення списку
+numbers.clear()
+
+# Checking if empty / Перевірка чи порожній
+jak numbers.empty() {
+    print("Список порожній")
+}
+
 # Iterating over list / Перебір списку
 takt x numbers {
     print(x)
@@ -398,6 +409,51 @@ baza say_hello() {
 import helper
 
 helper.say_hello()  # Transpiles to helper::say_hello() namespace call
+```
+
+### 15. Console Input / Консольний ввід (`console`)
+Origin++ provides a built-in `console` object for reading user input from the terminal:
+
+Origin++ має вбудований об'єкт `console` для читання вводу користувача з терміналу:
+
+```python
+# With prompt / З підказкою
+name = console.scan_string("Введіть ім'я: ")
+age = console.scan_int("Введіть вік: ")
+price = console.scan_double("Введіть ціну: ")
+weight = console.scan_float("Введіть вагу: ")
+
+# Without prompt / Без підказки
+print("Введіть число: ")
+x = console.scan_int()
+txt = console.scan_string()
+
+print("Привіт, ", name, "! Тобі ", age, " років.")
+```
+
+| Метод | Повертає | Опис |
+|---|---|---|
+| `console.scan_int()` | `int` | Читає ціле число |
+| `console.scan_int("підказка")` | `int` | Виводить підказку, потім читає число |
+| `console.scan_double()` | `double` | Читає дробове число |
+| `console.scan_float()` | `float` | Читає float |
+| `console.scan_string()` | `string` | Читає рядок (цілий рядок, включаючи пробіли) |
+
+### 16. Text Helpers / Текстові хелпери
+Built-in character classification functions:
+
+Вбудовані функції класифікації символів:
+
+```python
+jak is_digit('5') {
+    print("Це цифра")
+}
+jak is_alpha('A') {
+    print("Це буква")
+}
+jak is_space(' ') {
+    print("Це пробіл")
+}
 ```
 
 ---
