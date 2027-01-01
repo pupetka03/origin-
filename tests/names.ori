@@ -1,0 +1,34 @@
+# Власні імена мають перевагу над іменами зі стандартної бібліотеки C++
+baza max(a, b) { return "моя max" }
+baza count(a, b) { return a + b }
+baza swap(a, b) { return b, a }
+baza distance(a, b) { return b - a }
+print(max(1, 2), count(1, 2), distance(1, 5))
+x, y = swap(string("p"), string("q"))
+print(x, y)
+
+baza total(a, b) { return a + b }
+total = total(1, 2)                 # змінна з іменем функції
+print(total, total(3, 4))
+
+baza double_it(x -> int) { return x * 2 }
+baza f(x) { return "глобальна f" }
+baza apply(f, x) { return f(x) }    # параметр f важливіший за функцію f
+print(apply(double_it, 4), f(1))
+
+# Однойменні функції з різними типами параметрів
+baza show(x -> int) { return "число" }
+baza show(x -> string) { return 1.5 }
+print(show(1), show("a"))
+
+argc = 5
+print(argc)
+
+typ A() {
+    name -> string = "поле"
+    baza test() {
+        name -> string = "локальна"  # оголошення з типом не чіпає поле
+        print(name, nas.name)
+    }
+}
+A().test()

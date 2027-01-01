@@ -1,0 +1,4 @@
+# рядок 4): is(): невідомий клас 'Cat'
+typ Dog() {}
+d = Dog()
+jak is(d, Cat) { print("a") }

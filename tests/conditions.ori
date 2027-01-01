@@ -1,0 +1,23 @@
+# Умови та логіка
+x = 3
+jak x == 1 { r = "one"; print(r) }
+inakjak x == 2 {
+    print("two")
+}
+inakjak (x == 3) ta ne (x > 5) { print("three") } inak { print("other") }
+
+jak x > 1
+{
+    print("дужка на новому рядку")
+}
+jak (x > 1) ta
+    (x < 5) {
+    print("умова на два рядки")
+}
+jak x < 0 abo x > 2 { print("abo") }
+jak x == 3 {
+    nic
+}
+f = false
+jak ne f { print("ne") }
+print(x == 3, x > 5 abo f, ne f)

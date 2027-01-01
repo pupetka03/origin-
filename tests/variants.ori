@@ -1,0 +1,49 @@
+# Кілька можливих типів результату (abo) і кортежі
+baza get_data(x) -> int[] abo int {
+    jak x == 0 {
+        return 0
+    } inak {
+        arr -> int = [1, 2, 3]
+        return arr
+    }
+}
+baza get_user_data(x) -> int abo [string[], int] {
+    jak x == 1 {
+        return 1
+    } inak {
+        d -> string = ["John", "Doe"]
+        return d, 25
+    }
+}
+baza get_user() {
+    age = 21
+    name = "Ihor"
+    return age, name
+}
+user_age, user_name = get_user()
+print(user_name, user_age)
+print(get_user())
+
+res, res_age = get_user_data(2)
+print(res, res_age)
+
+list_res = get_data(1)
+print(list_res[0], list_res[2])
+takt x get_data(1) { print(x) }
+
+rrr -> int = [10]
+rrr.append(get_user_data(1))
+print(rrr, int(get_user_data(1)) + 1)
+v -> int abo string = "text"
+print(v, is_string(v), is_int(v))
+v = 5
+print(v, is_string(v), is_int(v))
+baza pair_of(x -> int) -> [string[], int] { return ["q", "w"], x }
+baza either(x -> int) -> int[] abo int {
+    jak x == 0 { return 0 }
+    return [x, x]
+}
+c, n = pair_of(5)
+print(c, n, either(0), either(3))
+t = 1, "b"
+print(t)

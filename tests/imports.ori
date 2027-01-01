@@ -1,0 +1,18 @@
+# Модулі: shapes і tools разом імпортують common, він має бути один
+import origin
+vkluci "modules/shapes"
+vkluci "modules/tools"
+
+s = shapes.Square(3)
+print(s.area(), s.color.name)
+shapes.show(s)
+tools.paint(s, common.Color("red"))
+print(s.color.name, tools.limit, tools::double_it(4))
+all -> shapes.Shape = [s, shapes.Square(2)]
+takt x all { print(x.area()) }
+typ Cube(shapes.Square) {
+    baza Cube(side) { nas.side = side }
+    baza area() -> int { return 6 * nas.side * nas.side }
+}
+all.append(Cube(1))
+print(all[2].area(), is(all[2], shapes.Square))

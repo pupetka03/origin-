@@ -26,22 +26,29 @@ vector<string> Lexer::token() {
                 break;
             }
 
-            if (t[i] == '"') {
+            // Рядок "..." або символ '...'
+            if (t[i] == '"' || t[i] == '\'') {
                 if (!text.empty()) {
                     code.push_back(text);
                     text = "";
                 }
 
-                string literal = "\""; 
+                char quote = t[i];
+                string literal(1, quote);
                 i++; 
 
-                while (i < t.size() && t[i] != '"') {
+                while (i < t.size() && t[i] != quote) {
+                    // \" та \\ не закривають рядок
+                    if (t[i] == '\\' && i + 1 < t.size()) {
+                        literal += t[i];
+                        i++;
+                    }
                     literal += t[i];
                     i++;
                 }
 
-                if (i < t.size() && t[i] == '"') {
-                    literal += '"';
+                if (i < t.size() && t[i] == quote) {
+                    literal += quote;
                 }
 
                 code.push_back(literal); 

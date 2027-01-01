@@ -1,0 +1,154 @@
+# ============================================================================
+# Компілятор Origin++, написаний на Origin++
+#
+#   program.ori -> lexer (токени) -> parser (дерево) -> interpreter (C++) -> програма
+# ============================================================================
+
+import lexer
+import parser
+import interpreter
+
+baza pomoc() {
+    print("Компілятор Origin++")
+    print("")
+    print("  origin program.ori               перекласти в C++ (файл origin.cpp)")
+    print("  origin program.ori kod.cpp       перекласти в C++ у вказаний файл")
+    print("  origin program.ori -o program    зібрати програму")
+    print("  origin program.ori -r            зібрати (origin_bin) і одразу запустити")
+    print("  origin program.ori -r -- a b     те саме, з аргументами a і b")
+}
+
+baza koniec(text -> string) {
+    print_chyba("Помилка: " + text)
+    exit(1)
+}
+
+# Перекладає програму разом з усіма її модулями
+baza preloz(vstup -> string, mapa -> bool) -> string {
+    pars = parser.Parser()
+    pars.subor = vstup
+    strom -> parser.AST = pars.parse(lexer.tokeny_suboru(vstup))
+    gen = interpreter.Interpreter()
+    gen.subor = vstup
+    gen.mapa_riadkov = mapa
+    return gen.print_ast(strom, pars.moduly.zoznam)
+}
+
+# Папка з libraries/: поруч із компілятором, поточна або ORIGIN_HOME
+baza najdi_domov() -> string {
+    cesta -> string = arg[0]
+    lomka -> int = cesta.rfind("/")
+    miesta -> string[]
+    miesta.append(cesta.substr(0, lomka + 1) + ".")
+    miesta.append(".")
+    miesta.append(prostredie("ORIGIN_HOME"))
+    takt miesto miesta {
+        jak subor_existuje(miesto + "/libraries/originb.h") {
+            return miesto
+        }
+    }
+    koniec("не знайдено libraries/originb.h. Вкажи папку Origin++ у змінній ORIGIN_HOME")
+    return ""
+}
+
+# Збирає код C++ у програму. Компілятор можна змінити змінною CXX
+baza zostav(kod -> string, program -> string, optimalizuj -> bool) {
+    prikaz -> string[]
+    prikaz.append("c++")
+    jak prostredie("CXX") != "" {
+        prikaz[0] = prostredie("CXX")
+    }
+    prikaz.append("-std=c++17")
+    jak optimalizuj {
+        prikaz.append("-O2")
+    }
+    prikaz.append("-I" + najdi_domov())
+    prikaz.append(kod)
+    prikaz.append("-o")
+    prikaz.append(program)
+    jak spustit(prikaz) != 0 {
+        koniec("не вдалося зібрати " + kod)
+    }
+}
+
+baza main() -> void {
+    vstup -> string = ""
+    kod -> string = ""
+    program -> string = ""
+    spusti -> bool = false
+    argumenty -> string[]
+
+    i -> int = 1
+    cykl i < arg.size() {
+        a -> string = arg[i]
+        i = i + 1
+        jak a == "--" {
+            cykl i < arg.size() {
+                argumenty.append(arg[i])
+                i = i + 1
+            }
+        } inakjak (a == "-h") abo (a == "--help") {
+            pomoc()
+            return
+        } inakjak (a == "-r") abo (a == "--run") {
+            spusti = true
+        } inakjak (a == "-o") ta (i < arg.size()) {
+            program = arg[i]
+            i = i + 1
+        } inakjak a[0] == '-' {
+            koniec("незрозумілий параметр " + a + " (довідка: origin -h)")
+        } inakjak vstup == "" {
+            vstup = a
+        } inakjak kod == "" {
+            kod = a
+        } inak {
+            koniec("зайвий параметр " + a + " (довідка: origin -h)")
+        }
+    }
+
+    jak vstup == "" {
+        pomoc()
+        exit(1)
+    }
+    jak ne subor_existuje(vstup) {
+        koniec("не вдалося відкрити файл " + vstup)
+    }
+    jak kod == "" {
+        kod = "origin.cpp"
+    }
+
+    # Коли одразу збираємо програму, помилки C++ мають вказувати на рядки .ori
+    text -> string = preloz(vstup, spusti abo (program != ""))
+    f_out = f_open(kod, "w")
+    jak ne f_out.otkryty() {
+        exit(1)
+    }
+    f_out.zapis(text)
+    f_out.zakryty()
+
+    jak program != "" {
+        zostav(kod, program, true)
+    } inakjak spusti {
+        program = "origin_bin"
+        zostav(kod, program, false)
+    }
+    jak ne spusti {
+        jak program == "" {
+            program = kod
+        }
+        print("Готово:", program)
+        return
+    }
+
+    jak program.find("/") == -1 {
+        program = "./" + program
+    }
+    spustenie -> string[]
+    spustenie.append(program)
+    takt a argumenty {
+        spustenie.append(a)
+    }
+    exit(spustit(spustenie))
+}
+
+main()

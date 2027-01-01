@@ -1,0 +1,152 @@
+# ============================================================================
+# Лексер: розбиває текст програми на токени
+# ============================================================================
+
+# Показує помилку з місцем у програмі та зупиняє компілятор
+baza chyba(subor -> string, riadok -> int, text -> string) {
+    print_chyba("Помилка (" + subor + ", рядок " + string(riadok) + "): " + text)
+    exit(1)
+}
+
+# Чи є токен у списку, записаному через пробіли: " = += -= "
+baza je_v(slova -> string, t -> string) -> bool {
+    return slova.find(" " + t + " ") != -1
+}
+
+typ Lexer() {
+    code -> string[]                # рядки програми
+    subor -> string                 # назва файлу для повідомлень про помилки
+    riadok -> int = 0               # номер рядка, який зараз читаємо
+    slovo -> string                 # слово, яке зараз накопичуємо
+    tokens -> string[]              # готові токени
+
+    # Ці символи завжди окремі токени, а ці пари читаються як один
+    znaky -> string = "(){}[],;.:+-*/%=<>!&|^~?@$`\\"
+    pary -> string = " == <= >= != -> && || :: += -= *= /= %= "
+
+    # Слова, зайняті в C++. Додаємо до них '_', щоб в Origin++ вони могли бути іменами
+    zajate -> string = " int float double char bool void auto class struct union enum template namespace using const static extern inline virtual friend typedef typename switch case default main string list dict new delete operator private public protected goto do while for if else try catch throw register volatile export explicit mutable "
+
+    baza add_code(text -> string) {
+        nas.code.append(text)
+    }
+
+    # Завершує слово і переводить українські оператори в C++
+    baza koniec_slova() -> void {
+        w -> string = nas.slovo
+        nas.slovo = ""
+        jak w == "" {
+            return
+        }
+        jak w[0] == '_' {
+            chyba(nas.subor, nas.riadok, "ім'я не може починатися з підкреслення '_': " + w)
+        }
+        jak w == "ta" {
+            w = "&&"
+        } inakjak w == "abo" {
+            w = "||"
+        } inakjak w == "ne" {
+            w = "!"
+        } inakjak je_v(nas.zajate, w) {
+            w = "_" + w
+        }
+        nas.tokens.append(w)
+    }
+
+    # Читає "рядок" або 'символ' від позиції i. Повертає позицію одразу після нього
+    baza citaj_literal(text -> string, i -> int) -> int {
+        koniec -> char = text[i]
+        literal -> string = ""
+        literal = literal + koniec
+        i = i + 1
+        cykl (i < text.size()) ta (text[i] != koniec) {
+            jak (text[i] == '\\') ta (i + 1 < text.size()) {
+                literal = literal + text[i]
+                i = i + 1
+            }
+            literal = literal + text[i]
+            i = i + 1
+        }
+        jak i >= text.size() {
+            chyba(nas.subor, nas.riadok, "немає закривальної лапки: " + literal)
+        }
+        nas.tokens.append(literal + koniec)
+        return i + 1
+    }
+
+    # Чи обривається зараз число на порядку: 1e-5 (але не 0xe - 1)
+    baza je_exponent() -> bool {
+        jak ne is_digit(nas.slovo) abo (nas.slovo.find("x") != -1) {
+            return false
+        }
+        c -> char = nas.slovo[nas.slovo.size() - 1]
+        return (c == 'e') abo (c == 'E')
+    }
+
+    baza citaj_riadok(text -> string) {
+        i -> int = 0
+        cykl i < text.size() {
+            c -> char = text[i]
+            dalsi -> char = ' '
+            jak i + 1 < text.size() {
+                dalsi = text[i + 1]
+            }
+
+            jak (c == '#') abo ((c == '/') ta (dalsi == '/')) {
+                break
+            } inakjak (c == '"') abo (c == '\'') {
+                nas.koniec_slova()
+                i = nas.citaj_literal(text, i)
+            } inakjak (c == ' ') abo (c == '\t') abo (c == '\r') {
+                nas.koniec_slova()
+                i = i + 1
+            } inakjak (c == '.') ta is_digit(nas.slovo) {
+                nas.slovo = nas.slovo + c               # 3.14
+                i = i + 1
+            } inakjak (c == '.') ta (nas.slovo == "") ta is_digit(dalsi) {
+                nas.slovo = "0."                        # .5
+                i = i + 1
+            } inakjak ((c == '-') abo (c == '+')) ta nas.je_exponent() {
+                nas.slovo = nas.slovo + c               # 1e-5
+                i = i + 1
+            } inakjak nas.znaky.find(c) != -1 {
+                nas.koniec_slova()
+                par -> string = ""
+                par = par + c + dalsi
+                jak je_v(nas.pary, par) {
+                    nas.tokens.append(par)
+                    i = i + 2
+                } inak {
+                    nas.tokens.append(string(c))
+                    i = i + 1
+                }
+            } inak {
+                nas.slovo = nas.slovo + c
+                i = i + 1
+            }
+        }
+        nas.koniec_slova()
+    }
+
+    # Кожен рядок програми закінчується токеном "\n"
+    baza token() -> string[] {
+        takt text nas.code {
+            nas.riadok = nas.riadok + 1
+            nas.citaj_riadok(text)
+            nas.tokens.append("\n")
+        }
+        return nas.tokens
+    }
+}
+
+# Читає файл і повертає його токени
+baza tokeny_suboru(cesta -> string) -> string[] {
+    lex = Lexer()
+    lex.subor = cesta
+    f_in = f_open(cesta, "r")
+    takt text f_in.citat_riadky() {
+        lex.add_code(text)
+    }
+    f_in.zakryty()
+    return lex.token()
+}

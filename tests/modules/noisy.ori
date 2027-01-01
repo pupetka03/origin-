@@ -1,0 +1,2 @@
+baza f() { print("a") }
+print("top level")

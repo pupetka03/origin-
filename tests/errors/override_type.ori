@@ -1,0 +1,3 @@
+# рядок 3): метод 'f' повертає string, а в батьківському класі 'A' — int. Типи мають збігатися
+typ A() { baza f() -> int { return 1 } }
+typ B(A) { baza f() -> string { return "a" } }

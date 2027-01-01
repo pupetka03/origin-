@@ -60,25 +60,19 @@ public:
             else if (text[*i] == "return") {
                 Return_node ret;
                 (*i)++;
+                int depth = 0;
+                bool is_tuple = false; // кома поза дужками: return a, b
                 while (*i < text.size() && text[*i] != "\n") {
-                    //cout << "f: " << text[*i] <<  endl;
-                    if (*i < text.size() && text[*i + 1] == ",") {
-                        string make = "std::make_tuple("; //make_tuple
-
-                        while (*i < text.size() && text[*i] != "\n") { 
-                            if (text[*i] != ",") {
-                                make += text[*i];
-                            } else {
-                                make += ", ";
-                            } (*i)++;
-    
-                        }
-                        make += ")";
-                        ret.expr.push_back(make);
-                        break;
-                    }
-                    ret.expr.push_back(text[*i]);
+                    const string& t = text[*i];
+                    if (t == "(" || t == "[" || t == "{") depth++;
+                    else if (t == ")" || t == "]" || t == "}") depth--;
+                    else if (t == "," && depth == 0) is_tuple = true;
+                    ret.expr.push_back(t);
                     (*i)++;
+                }
+                if (is_tuple) {
+                    ret.expr.insert(ret.expr.begin(), "std::make_tuple(");
+                    ret.expr.push_back(")");
                 }
                 if (*i < text.size() && text[*i] == "\n") {
                     (*i)++;

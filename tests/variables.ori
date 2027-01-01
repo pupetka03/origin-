@@ -1,0 +1,32 @@
+# Змінні, типи, присвоєння
+x = 10 // коментар у стилі C++
+y -> int = 5            # коментар у стилі Python
+z -> int                # без значення — нуль
+name -> string = "Ігор"
+link -> string = "https://example.com/#top"   # тут # і // — частина рядка
+print(x, y, z, name, link)
+
+a, b = 1, 2
+print(a, b)
+a, b = b, a             # обмін
+print(a, b)
+a, c = 7, "нова"        # a вже є, c — нова
+print(a, c)
+
+x += 5
+x -= 1
+x *= 2
+x /= 4
+x %= 4
+print(x)
+
+вік = 16                # імена кирилицею
+print(вік + 1);
+p -> int* = &y
+*p = 6
+print(y, *p, -y, y - -3, 7 % 4)
+print(1e-3 * 1000, .5 + 1, 0xFF, 7 / 2, 7 / 2.0)
+
+# Слова, зайняті в C++, можна брати за імена
+class = 1; new = 2; default = 3; list = 4
+print(class + new + default + list)

@@ -1,0 +1,1552 @@
+# ============================================================================
+# Генератор: дерево програми -> код C++17
+#
+# Кожен вираз перекладається токен за токеном. Разом із текстом C++ рахуємо тип
+# значення: від нього залежить, чи крапка стане '->' (об'єкт класу), '::' (модуль)
+# чи лишиться '.'. Якщо тип невідомий, це вирішує сам C++ через ori_ref().
+#
+# Типи зберігаємо вже в записі C++: "int", "list<string>", "std::shared_ptr<Dog>".
+# ============================================================================
+
+# Функція або метод разом з місцем, де їх оголошено
+typ Telo() {
+    fun -> parser.Func_create = nic
+    kluc -> string                      # "add", "tools::add" або "Dog.speak"
+    tr -> string                        # клас методу, "" — звичайна функція
+    modul_tela -> string
+    cesta -> string
+    navrat_tela -> string               # тип результату, "" — виведе сам C++ (auto)
+    pevny -> bool = false               # цей тип уже не змінюється
+    hotove -> bool = false              # тіло вже надруковано
+}
+
+typ Interpreter() {
+    subor -> string                     # файл і рядок, які зараз перекладаємо
+    riadok -> int = 0
+    mapa_riadkov -> bool = false        # додавати #line, щоб помилки C++ вказували на .ori
+    posledne_miesto -> string           # останній надрукований #line
+
+    vystup -> string                    # готовий код C++
+    odsad -> int = 0                    # рівень відступу
+    pocitadlo -> int = 0                # номер для службових змінних
+
+    # Що оголошено в програмі. Повні імена класів і функцій модуля: "parser::Typ"
+    modul -> string                     # модуль, який зараз друкуємо, "" — головна програма
+    mena_modulov -> string[]
+    triedy -> string:string             # клас -> батьківський клас, "" — немає
+    polia -> string:string              # "Dog.name" або змінна модуля "tools::limit" -> тип
+    funkcie -> string:string            # "add" або "Dog.speak" -> тип результату, "" — невідомий
+    vstavane -> string:string           # те саме для вбудованих функцій
+    tela -> Telo[]                      # усі функції й методи програми
+
+    # Де ми зараз
+    trieda -> string                    # клас, метод якого друкуємо
+    v_tele -> bool = false              # чи ми всередині функції
+    v_konstruktore -> bool = false
+    navrat_fun -> string                # тип результату поточної функції
+    navraty -> string[]                 # типи значень, які вона повертає
+    premenne -> string:string           # локальні змінні та їхні типи, "" — невідомий
+    volne_parametre -> string[]         # параметри поточної функції без типу
+
+    # Вираз, який зараз перекладаємо
+    vt -> string[]                      # токени
+    vp -> int = 0                       # позиція в них
+    typ_v -> string                     # тип щойно перекладеного значення
+    navrat -> string                    # тип, який дасть виклик цього значення
+    zlozeny -> bool = false             # чи був у виразі оператор
+    vlastny_typ -> bool = false         # список сам має визначити свій тип: x = [1, 2]
+
+    hotove_triedy -> string[]           # класи, які вже надруковано
+
+    operatory -> string = " + - * / % = < > ! == <= >= != && || & | ^ ~ ? : += -= *= /= %= "
+
+    # ------------------------------------------------------------ допоміжні
+
+    baza chyba_tu(text -> string) {
+        lexer.chyba(nas.subor, nas.riadok, text)
+    }
+
+    baza v_zozname(zoznam_mien -> string[], x -> string) -> bool {
+        takt y zoznam_mien {
+            jak x == y {
+                return true
+            }
+        }
+        return false
+    }
+
+    baza zacina(text -> string, zaciatok -> string) -> bool {
+        return text.substr(0, zaciatok.size()) == zaciatok
+    }
+
+    # Повідомляє C++, з якого рядка .ori походить наступний код
+    baza oznac_miesto() {
+        miesto -> string = "#line " + string(nas.riadok) + " \"" + riadok_replace(nas.subor, "\\", "/") + "\""
+        jak nas.mapa_riadkov ta (miesto != nas.posledne_miesto) {
+            nas.posledne_miesto = miesto
+            nas.vystup.append(miesto + "\n")
+        }
+    }
+
+    # Один рядок коду C++
+    baza pis(text -> string) {
+        jak text != "" {
+            takt k range(0, nas.odsad) {
+                nas.vystup.append("  ")
+            }
+            nas.vystup.append(text)
+        }
+        nas.vystup.append("\n")
+    }
+
+    baza cele_meno(modul_mena -> string, x -> string) -> string {
+        jak modul_mena == "" {
+            return x
+        }
+        return modul_mena + "::" + x
+    }
+
+    # "parser::Typ" -> "Typ"
+    baza kratke_meno(x -> string) -> string {
+        k -> int = x.rfind(":")
+        return x.substr(k + 1)
+    }
+
+    # ------------------------------------------------------------ типи
+
+    # Ділить текст за роздільником, але не всередині дужок
+    baza rozdel(text -> string, delic -> string) -> string[] {
+        casti -> string[]
+        kus -> string = ""
+        hlbka -> int = 0
+        i -> int = 0
+        cykl i < text.size() {
+            c -> char = text[i]
+            jak (c == '[') abo (c == '<') abo (c == '(') {
+                hlbka = hlbka + 1
+            }
+            jak (c == ']') abo (c == '>') abo (c == ')') {
+                hlbka = hlbka - 1
+            }
+            jak (hlbka == 0) ta (text.substr(i, delic.size()) == delic) {
+                casti.append(riadok_trim(kus))
+                kus = ""
+                i = i + delic.size()
+            } inak {
+                kus = kus + c
+                i = i + 1
+            }
+        }
+        casti.append(riadok_trim(kus))
+        return casti
+    }
+
+    # Повне ім'я класу або "", якщо такого класу немає
+    baza najdi_triedu(x -> string) -> string {
+        cele -> string = riadok_replace(x, ".", "::")
+        lokalne -> string = nas.cele_meno(nas.modul, cele)
+        jak nas.triedy.has_key(lokalne) {
+            return lokalne
+        }
+        jak nas.triedy.has_key(cele) {
+            return cele
+        }
+        return ""
+    }
+
+    baza clean_types(casti -> string[]) -> string {
+        res -> string = ""
+        takt cast_typu casti {
+            jak cast_typu == "" {
+                nas.chyba_tu("у складеному типі пропущено одну з частин")
+            }
+            jak res != "" {
+                res = res + ", "
+            }
+            res = res + nas.clean_type(cast_typu)
+        }
+        return res
+    }
+
+    # Тип Origin++ -> тип C++:
+    #   int[] -> list<int>      string:int -> dict<string, int>
+    #   Dog -> shared_ptr<Dog>  int abo [string, int] -> Variant<int, tuple<string, int>>
+    baza clean_type(text -> string) -> string {
+        jak text == "" {
+            return ""
+        }
+        casti -> string[] = nas.rozdel(text, "||")
+        jak casti.size() > 1 {
+            return "Variant<" + nas.clean_types(casti) + ">"
+        }
+        casti = nas.rozdel(text, ":")
+        jak casti.size() == 2 {
+            return "dict<" + nas.clean_types(casti) + ">"
+        }
+
+        posledny -> int = text.size() - 1
+        jak text[posledny] == '*' {
+            zaklad_u -> string = nas.clean_type(text.substr(0, posledny))
+            jak nas.trieda_typu(zaklad_u) != "" {
+                zaklad_u = nas.trieda_typu(zaklad_u)
+            }
+            return zaklad_u + "*"
+        }
+
+        jak (text[posledny] == ']') abo (text[posledny] == '>') {
+            # Шукаємо дужку, яка відкриває останню групу: у list[list[int]] це перша
+            k -> int = posledny
+            hlbka -> int = 0
+            cykl k >= 0 {
+                jak (text[k] == ']') abo (text[k] == '>') {
+                    hlbka = hlbka + 1
+                }
+                jak (text[k] == '[') abo (text[k] == '<') {
+                    hlbka = hlbka - 1
+                }
+                jak hlbka == 0 {
+                    break
+                }
+                k = k - 1
+            }
+            jak k < 0 {
+                nas.chyba_tu("незрозумілий тип '" + riadok_replace(text, "_", "") + "'")
+            }
+            zaklad -> string = text.substr(0, k)
+            vnutro -> string = text.substr(k + 1, posledny - k - 1)
+            jak (zaklad == "_dict") ta (nas.rozdel(vnutro, ",").size() != 2) {
+                nas.chyba_tu("словнику потрібні тип ключа і тип значення: string:int або dict[string, int]")
+            }
+
+            # int[] і int[[]]: кожна пара дужок — ще один вимір
+            jak (zaklad != "") ta (vnutro.find_first_not_of("[]") == -1) {
+                res -> string = "list<" + nas.clean_type(zaklad) + ">"
+                takt c vnutro {
+                    jak c == '[' {
+                        res = "list<" + res + ">"
+                    }
+                }
+                return res
+            }
+
+            casti = nas.rozdel(vnutro, ",")
+            jak zaklad == "" {
+                jak casti.size() == 1 {
+                    return "list<" + nas.clean_types(casti) + ">"
+                }
+                return "std::tuple<" + nas.clean_types(casti) + ">"
+            }
+            return nas.clean_type(zaklad) + "<" + nas.clean_types(casti) + ">"
+        }
+
+        cela -> string = nas.najdi_triedu(text)
+        jak cela != "" {
+            return "std::shared_ptr<" + cela + ">"
+        }
+        jak text[0] == '_' {
+            return text.substr(1)
+        }
+        return riadok_replace(text, ".", "::")
+    }
+
+    # Що всередині кутових дужок: "dict<string, int>" -> string, int
+    baza vnutro_typu(druh -> string) -> string[] {
+        k -> int = druh.find("<")
+        jak k == -1 {
+            return nas.rozdel("", ",")
+        }
+        return nas.rozdel(druh.substr(k + 1, druh.size() - k - 2), ",")
+    }
+
+    # "std::shared_ptr<Dog>" -> "Dog", для інших типів ""
+    baza trieda_typu(druh -> string) -> string {
+        jak nas.zacina(druh, "std::shared_ptr<") {
+            return druh.substr(16, druh.size() - 17)
+        }
+        return ""
+    }
+
+    # Тип x[i]
+    baza typ_prvku(druh -> string) -> string {
+        casti -> string[] = nas.vnutro_typu(druh)
+        jak nas.zacina(druh, "list<") {
+            return casti[0]
+        }
+        jak nas.zacina(druh, "dict<") {
+            return casti[1]
+        }
+        jak druh == "string" {
+            return "char"
+        }
+        return ""
+    }
+
+    # Тип змінної циклу takt: зі словника беремо пари (first, second)
+    baza typ_v_cykle(druh -> string) -> string {
+        jak nas.zacina(druh, "dict<") {
+            casti -> string[] = nas.vnutro_typu(druh)
+            return "std::pair<" + casti[0] + ", " + casti[1] + ">"
+        }
+        return nas.typ_prvku(druh)
+    }
+
+    # Клас, де оголошено поле чи метод x: сам tr або найближчий з батьківських. "" — ніде
+    baza kde_pole(tr -> string, x -> string) -> string {
+        cykl (tr != "") ta (ne nas.polia.has_key(tr + "." + x)) {
+            tr = nas.triedy[tr]
+        }
+        return tr
+    }
+
+    baza kde_metoda(tr -> string, x -> string) -> string {
+        cykl (tr != "") ta (ne nas.funkcie.has_key(tr + "." + x)) {
+            tr = nas.triedy[tr]
+        }
+        return tr
+    }
+
+    baza typ_pola(druh -> string, pole -> string) -> string {
+        jak nas.zacina(druh, "std::pair<") {
+            casti -> string[] = nas.vnutro_typu(druh)
+            jak pole == "first" {
+                return casti[0]
+            }
+            return casti[1]
+        }
+        tr -> string = nas.kde_pole(nas.trieda_typu(druh), pole)
+        jak tr == "" {
+            return ""
+        }
+        return nas.polia[tr + "." + pole]
+    }
+
+    baza typ_metody(druh -> string, metoda -> string) -> string {
+        tr -> string = nas.kde_metoda(nas.trieda_typu(druh), metoda)
+        jak tr != "" {
+            return nas.funkcie[tr + "." + metoda]
+        }
+        # Методи вбудованих типів. Для невідомого типу не вгадуємо: size() може бути й чужим
+        jak (druh == "") abo (nas.trieda_typu(druh) != "") {
+            return ""
+        }
+        jak lexer.je_v(" substr citat citat_vse citat_riadok scan_string ", metoda) {
+            return "string"
+        }
+        jak lexer.je_v(" size length find rfind scan_int ", metoda) {
+            return "int"
+        }
+        jak metoda == "citat_riadky" {
+            return "list<string>"
+        }
+        return ""
+    }
+
+    # Де оголошено видиму змінну: "lokalna", ключ у таблиці polia або "" — ніде
+    baza kde_premenna(t -> string) -> string {
+        jak nas.premenne.has_key(t) {
+            return "lokalna"
+        }
+        jak ne nas.v_tele {
+            return ""
+        }
+        tr -> string = nas.kde_pole(nas.trieda, t)
+        jak tr != "" {
+            return tr + "." + t
+        }
+        jak (nas.modul != "") ta nas.polia.has_key(nas.modul + "::" + t) {
+            return nas.modul + "::" + t
+        }
+        return ""
+    }
+
+    # ------------------------------------------------------------ вирази
+
+    baza sled() -> string {
+        jak nas.vp < nas.vt.size() {
+            return nas.vt[nas.vp]
+        }
+        return ""
+    }
+
+    baza zavri(t -> string) {
+        jak nas.sled() != t {
+            nas.chyba_tu("у виразі очікувався символ '" + t + "'")
+        }
+        nas.vp = nas.vp + 1
+    }
+
+    # Перекладає цілий вираз
+    baza preklad(tokeny -> string[]) -> string {
+        nas.vt = tokeny
+        nas.vp = 0
+        res -> string = nas.vyraz()
+        jak nas.sled() != "" {
+            nas.chyba_tu("зайвий символ '" + nas.sled() + "' у виразі")
+        }
+        return res
+    }
+
+    # Вирази через кому до закривальної дужки
+    baza zoznam() -> string {
+        res -> string = nas.vyraz()
+        cykl nas.sled() == "," {
+            nas.vp = nas.vp + 1
+            res = res + ", " + nas.vyraz()
+        }
+        return res
+    }
+
+    # Тип результату оператора. Лише там, де ми певні; "" завжди безпечне
+    baza typ_operatora(oper -> string, lavy -> string, pravy -> string) -> string {
+        jak lexer.je_v(" == != < > <= >= && || ", oper) {
+            return "bool"
+        }
+        jak ne lexer.je_v(" + - * / % ", oper) {
+            return ""
+        }
+        jak (lavy == pravy) ta lexer.je_v(" int double string ", lavy) {
+            return lavy
+        }
+        jak (oper == "+") ta (lavy == "string") ta lexer.je_v(" literal char ", pravy) {
+            return "string"
+        }
+        jak (oper == "+") ta (lavy == "literal") ta (pravy == "string") {
+            return "string"
+        }
+        return ""
+    }
+
+    # Один вираз — до коми, закривальної дужки або кінця
+    baza vyraz() -> string {
+        res -> string = ""
+        druh -> string = ""
+        oper -> string = ""
+        unarny -> string = ""
+        hodnota -> bool = false                 # чи стоїть ліворуч значення
+        je_zlozeny -> bool = false
+        literal_od -> int = -1                  # де в res починається попередній літерал
+        cykl (nas.sled() != "") ta (ne lexer.je_v(" , ) ] } ", nas.sled())) {
+            t -> string = nas.sled()
+            jak lexer.je_v(nas.operatory, t) {
+                nas.vp = nas.vp + 1
+                je_zlozeny = true
+                jak hodnota {
+                    res = res + " " + t + " "
+                    oper = t
+                } inak {
+                    # Унарний оператор: -x, !x, *p, &x. Пробіл, щоб '- -x' не стало '--x'
+                    jak (res != "") ta (res[res.size() - 1] == t[0]) {
+                        res = res + " "
+                    }
+                    res = res + t
+                    unarny = t
+                }
+                hodnota = false
+            } inak {
+                jak hodnota {
+                    res = res + " "
+                    literal_od = -1
+                }
+                kus -> string = nas.operand()
+                pravy -> string = nas.typ_v
+                jak unarny == "!" {
+                    pravy = "bool"
+                } inakjak lexer.je_v(" * & ~ ", unarny) {
+                    pravy = ""
+                }
+
+                # Літерал у C++ — це вказівник: "a" + 'b' дало б сміття, а "a" == x
+                # порівняло б адреси. Тому ліворуч робимо з нього справжній рядок
+                jak (literal_od != -1) ta lexer.je_v(" + == != < > <= >= ", oper) ta (pravy != "string") ta (kus != "nullptr") {
+                    pred -> string = res.substr(0, literal_od)
+                    za -> string = res.substr(literal_od)
+                    koniec_literalu -> int = za.rfind(" " + oper + " ")
+                    res = pred + "string(" + za.substr(0, koniec_literalu) + ")" + za.substr(koniec_literalu)
+                    jak druh == "literal" {
+                        druh = "string"
+                    }
+                }
+                literal_od = -1
+                jak (pravy == "literal") ta (unarny == "") {
+                    literal_od = res.size()
+                }
+
+                res = res + kus
+                jak oper == "" {
+                    druh = pravy
+                } inak {
+                    druh = nas.typ_operatora(oper, druh, pravy)
+                }
+                unarny = ""
+                hodnota = true
+            }
+        }
+        jak je_zlozeny ta (ne hodnota) {
+            nas.chyba_tu("вираз обривається після оператора")
+        }
+        nas.typ_v = druh
+        nas.zlozeny = je_zlozeny
+        return res
+    }
+
+    # Значення разом з усім, що до нього причеплено: nas.items[i].name(x)
+    baza operand() -> string {
+        t -> string = nas.sled()
+        res -> string = ""
+        nas.navrat = ""
+        jak lexer.je_v(" ( [ { ", t) {
+            res = nas.skupina(t)
+        } inak {
+            res = nas.meno(t)
+        }
+        druh -> string = nas.typ_v
+        po_volani -> string = nas.navrat
+
+        cykl true {
+            dalsi -> string = nas.sled()
+            jak dalsi == "." {
+                nas.vp = nas.vp + 1
+                pole -> string = nas.sled()
+                nas.vp = nas.vp + 1
+                jak (pole == "") abo lexer.je_v(nas.operatory + ", ) ] } ( [ { . ", pole) {
+                    nas.chyba_tu("після '.' очікувалося ім'я поля або методу")
+                }
+                jak (druh == "") abo (druh == "literal") {
+                    res = "ori_ref(" + res + ")." + pole
+                } inakjak (nas.trieda_typu(druh) != "") abo (druh[druh.size() - 1] == '*') {
+                    res = res + "->" + pole
+                } inak {
+                    res = res + "." + pole
+                }
+                po_volani = nas.typ_metody(druh, pole)
+                druh = nas.typ_pola(druh, pole)
+            } inakjak dalsi == "::" {
+                nas.vp = nas.vp + 1
+                res = res + "::" + nas.sled()
+                nas.vp = nas.vp + 1
+                druh = ""
+                po_volani = ""
+            } inakjak dalsi == "[" {
+                nas.vp = nas.vp + 1
+                res = res + "[" + nas.vyraz() + "]"
+                nas.zavri("]")
+                druh = nas.typ_prvku(druh)
+                po_volani = ""
+            } inakjak dalsi == "(" {
+                nas.vp = nas.vp + 1
+                # Типи аргументів задає функція, тому список тут — просто {1, 2}
+                ulozeny -> bool = nas.vlastny_typ
+                nas.vlastny_typ = false
+                res = res + "(" + nas.zoznam() + ")"
+                nas.vlastny_typ = ulozeny
+                nas.zavri(")")
+                druh = po_volani
+                po_volani = ""
+            } inak {
+                break
+            }
+        }
+        nas.typ_v = druh
+        return res
+    }
+
+    # (вираз), список [1, 2] або словник {{"a", 1}}
+    baza skupina(t -> string) -> string {
+        nas.vp = nas.vp + 1
+        jak t == "[" {
+            jak nas.vlastny_typ ta (nas.sled() == "]") {
+                nas.chyba_tu("тип порожнього списку невідомий, вкажи його: x -> int[] = []")
+            }
+            prvky -> string = nas.zoznam()
+            nas.zavri("]")
+            jak nas.vlastny_typ {
+                nas.typ_v = "list<>"
+                return "ori_zoznam(" + prvky + ")"
+            }
+            nas.typ_v = ""
+            return "{" + prvky + "}"
+        }
+        jak t == "{" {
+            pary -> string = nas.zoznam()
+            nas.zavri("}")
+            nas.typ_v = ""
+            return "{" + pary + "}"
+        }
+        vnutri -> string = nas.zoznam()
+        nas.zavri(")")
+        return "(" + vnutri + ")"
+    }
+
+    # Ім'я, число або рядок. Встановлює typ_v, а для функцій — navrat
+    baza meno(t -> string) -> string {
+        nas.vp = nas.vp + 1
+        nas.typ_v = ""
+        jak t[0] == '"' {
+            nas.typ_v = "literal"
+            return t
+        }
+        jak t[0] == '\'' {
+            nas.typ_v = "char"
+            return t
+        }
+        jak is_digit(t) {
+            nas.typ_v = "int"
+            jak (t.find("x") == -1) ta (t.find_first_of(".eEfF") != -1) {
+                nas.typ_v = "double"
+            }
+            return t
+        }
+        jak t == "nic" {
+            return "nullptr"
+        }
+        jak (t == "true") abo (t == "false") {
+            nas.typ_v = "bool"
+            return t
+        }
+        jak t == "nas" {
+            jak nas.trieda == "" {
+                nas.chyba_tu("'nas' можна використовувати лише в методах класу")
+            }
+            nas.typ_v = "std::shared_ptr<" + nas.trieda + ">"
+            jak nas.sled() == "." {
+                return "this"
+            }
+            # Сам об'єкт як значення: k.parent = nas
+            jak nas.v_konstruktore {
+                nas.chyba_tu("у конструкторі об'єкт ще не готовий, тому 'nas' не можна передати далі")
+            }
+            return "std::static_pointer_cast<" + nas.trieda + ">(this->shared_from_this())"
+        }
+        jak ((t == "is") abo (t == "cast")) ta (nas.sled() == "(") {
+            return nas.pretypuj(t)
+        }
+        jak nas.premenne.has_key(t) {
+            # total(1, 2) — це функція, навіть якщо поруч є змінна total. А от параметр
+            # без типу сам може бути переданою функцією
+            jak (nas.sled() != "(") abo nas.v_zozname(nas.volne_parametre, t) {
+                nas.typ_v = nas.premenne[t]
+                return t
+            }
+        }
+
+        # modul.funkcia(...), modul.Trieda(...) або просто funkcia(...), Trieda(...)
+        cele -> string = t
+        jak nas.v_zozname(nas.mena_modulov, t) ta lexer.je_v(" . :: ", nas.sled()) {
+            nas.vp = nas.vp + 1
+            cele = t + "::" + nas.sled()
+            nas.vp = nas.vp + 1
+        }
+        tr -> string = nas.najdi_triedu(cele)
+        jak (tr != "") ta (nas.sled() == "(") {
+            nas.navrat = "std::shared_ptr<" + tr + ">"
+            return "std::make_shared<" + tr + ">"
+        }
+        jak nas.sled() == "(" {
+            return nas.meno_funkcie(cele)
+        }
+        miesto -> string = nas.kde_premenna(t)
+        jak miesto != "" {
+            nas.typ_v = nas.polia[miesto]
+        } inakjak nas.polia.has_key(cele) {
+            nas.typ_v = nas.polia[cele]
+        }
+        return cele
+    }
+
+    # Функцію програми пишемо з повним ім'ям (::max, tools::max), щоб C++ не взяв
+    # замість неї однойменну зі стандартної бібліотеки
+    baza meno_funkcie(x -> string) -> string {
+        tr -> string = nas.kde_metoda(nas.trieda, x)
+        jak tr != "" {
+            nas.navrat = nas.funkcie[tr + "." + x]
+            return x
+        }
+        lokalne -> string = nas.cele_meno(nas.modul, x)
+        jak nas.funkcie.has_key(lokalne) {
+            nas.navrat = nas.funkcie[lokalne]
+            jak nas.modul == "" {
+                return "::" + lokalne
+            }
+            return lokalne
+        }
+        jak nas.funkcie.has_key(x) {
+            nas.navrat = nas.funkcie[x]
+        } inakjak nas.vstavane.has_key(x) {
+            nas.navrat = nas.vstavane[x]
+        }
+        return x
+    }
+
+    # is(objekt, Trieda) і cast(objekt, Trieda)
+    baza pretypuj(t -> string) -> string {
+        nas.zavri("(")
+        objekt -> string = nas.vyraz()
+        nas.zavri(",")
+        nazov -> string = ""
+        cykl (nas.sled() != ")") ta (nas.sled() != "") {
+            nazov = nazov + nas.sled()
+            nas.vp = nas.vp + 1
+        }
+        nas.zavri(")")
+        tr -> string = nas.najdi_triedu(nazov)
+        jak tr == "" {
+            nas.chyba_tu(t + "(): невідомий клас '" + nazov + "'")
+        }
+        res -> string = "std::dynamic_pointer_cast<" + tr + ">(" + objekt + ")"
+        jak t == "is" {
+            nas.typ_v = "bool"
+            return "(" + res + " != nullptr)"
+        }
+        nas.typ_v = "std::shared_ptr<" + tr + ">"
+        return res
+    }
+
+    # ------------------------------------------------------------ змінні
+
+    # Тип оголошеної змінної. "x -> int = [[1]]" — двовимірний список: рахуємо дужки
+    baza typ_premennej(v -> parser.Variables) -> string {
+        druh -> string = nas.clean_type(v.type)
+        jak nas.zacina(druh, "dict<") abo nas.zacina(druh, "std::tuple<") abo nas.zacina(druh, "Variant<") {
+            return druh
+        }
+        vrstvy -> int = 0
+        zvysok -> string = druh
+        cykl nas.zacina(zvysok, "list<") {
+            vrstvy = vrstvy + 1
+            zvysok = nas.typ_prvku(zvysok)
+        }
+        k -> int = 0
+        cykl k < v.value.size() {
+            jak v.value[k] != "[" {
+                break
+            }
+            jak k >= vrstvy {
+                druh = "list<" + druh + ">"
+            }
+            k = k + 1
+        }
+        return druh
+    }
+
+    # Чи є кома поза дужками: a, b — так, m[f(a, b)] — ні
+    baza ma_ciarku(tokeny -> string[]) -> bool {
+        hlbka -> int = 0
+        takt t tokeny {
+            jak lexer.je_v(" ( [ { ", t) {
+                hlbka = hlbka + 1
+            } inakjak lexer.je_v(" ) ] } ", t) {
+                hlbka = hlbka - 1
+            } inakjak (t == ",") ta (hlbka == 0) {
+                return true
+            }
+        }
+        return false
+    }
+
+    baza print_variable(v -> parser.Variables) -> void {
+        jak nas.ma_ciarku(v.target) {
+            nas.print_unpack(v)
+            return
+        }
+
+        # Оголошення з типом завжди створює локальну змінну, без типу — лише коли
+        # такого імені ще ніде не видно
+        nazov -> string = v.target[0]
+        nova -> bool = (v.target.size() == 1) ta (ne nas.premenne.has_key(nazov))
+        jak v.type == "" {
+            nova = (v.target.size() == 1) ta (nas.kde_premenna(nazov) == "")
+        }
+        jak ne nova {
+            ciel -> string = nas.preklad(v.target)
+            jak v.oper != "" {
+                nas.pis(ciel + " " + v.oper + " " + nas.preklad(v.value) + ";")
+            }
+            return
+        }
+
+        jak v.type != "" {
+            druh -> string = nas.typ_premennej(v)
+            jak v.value.empty() {
+                nas.pis(druh + " " + nazov + "{};")
+            } inak {
+                nas.pis(druh + " " + nazov + " = " + nas.preklad(v.value) + ";")
+            }
+            nas.premenne[nazov] = druh
+            return
+        }
+
+        jak v.oper != "=" {
+            nas.chyba_tu("змінну '" + nazov + "' ще не оголошено")
+        }
+        nas.vlastny_typ = true
+        hodnota -> string = nas.preklad_zoznam(v.value)
+        nas.vlastny_typ = false
+        nas.pis("auto " + nazov + " = " + hodnota + ";")
+        nas.premenne[nazov] = nas.typ_v
+    }
+
+    # a, b = f()   або   a, b = 1, 2
+    baza print_unpack(v -> parser.Variables) -> void {
+        ciele -> string[]                       # цілі, вже перекладені в C++
+        nove -> int[]                           # 1 — змінну треба оголосити
+        pocet_novych -> int = 0
+        nas.vt = v.target
+        nas.vp = 0
+        cykl nas.vp < nas.vt.size() {
+            prvy -> string = nas.sled()
+            zaciatok -> int = nas.vp
+            ciele.append(nas.vyraz())
+            jak (nas.vp == zaciatok + 1) ta (nas.kde_premenna(prvy) == "") {
+                nove.append(1)
+                pocet_novych = pocet_novych + 1
+            } inak {
+                nove.append(0)
+            }
+            jak nas.sled() != "" {
+                nas.zavri(",")
+            }
+        }
+
+        nas.vlastny_typ = true
+        hodnota -> string = nas.preklad_zoznam(v.value)
+        nas.vlastny_typ = false
+        typy -> string[] = nas.vnutro_typu(nas.typ_v)
+
+        jak pocet_novych == ciele.size() {
+            mena -> string = ""
+            takt ciel ciele {
+                jak mena != "" {
+                    mena = mena + ", "
+                }
+                mena = mena + ciel
+            }
+            nas.pis("auto [" + mena + "] = " + hodnota + ";")
+        } inak {
+            # Частина змінних уже існує, тому розкладаємо кортеж по одній
+            nas.pocitadlo = nas.pocitadlo + 1
+            docasna -> string = "ori_n" + string(nas.pocitadlo)
+            nas.pis("auto " + docasna + " = " + hodnota + ";")
+            takt k range(0, ciele.size()) {
+                predpona -> string = ""
+                jak nove[k] == 1 {
+                    predpona = "auto "
+                }
+                nas.pis(predpona + ciele[k] + " = get<" + string(k) + ">(" + docasna + ");")
+            }
+        }
+
+        takt k range(0, ciele.size()) {
+            jak nove[k] == 1 {
+                nas.premenne[ciele[k]] = ""
+                jak typy.size() == ciele.size() {
+                    nas.premenne[ciele[k]] = typy[k]
+                }
+            }
+        }
+    }
+
+    # Значення або кілька значень через кому: 1, 2 -> std::make_tuple(1, 2)
+    baza preklad_zoznam(tokeny -> string[]) -> string {
+        nas.vt = tokeny
+        nas.vp = 0
+        res -> string = nas.vyraz()
+        jak nas.sled() == "," {
+            nas.vp = nas.vp + 1
+            res = "std::make_tuple(" + res + ", " + nas.zoznam() + ")"
+            nas.typ_v = ""
+        }
+        jak nas.sled() != "" {
+            nas.chyba_tu("зайвий символ '" + nas.sled() + "' у виразі")
+        }
+        return res
+    }
+
+    # ------------------------------------------------------------ інструкції
+
+    baza print_tree(node -> parser.AST) {
+        nas.riadok = node.riadok
+        nas.oznac_miesto()
+        jak is(node, parser.Print) {
+            nas.print_print(cast(node, parser.Print))
+        } inakjak is(node, parser.Variables) {
+            nas.print_variable(cast(node, parser.Variables))
+        } inakjak is(node, parser.Call_func) {
+            volanie = cast(node, parser.Call_func)
+            nas.pis(nas.preklad(volanie.expr) + ";")
+        } inakjak is(node, parser.Jak) {
+            nas.print_jak(cast(node, parser.Jak), "")
+        } inakjak is(node, parser.Cykl) {
+            cyklus = cast(node, parser.Cykl)
+            nas.pis("while (" + nas.preklad(cyklus.condition) + ") {")
+            nas.print_body(cyklus.body)
+            nas.pis("}")
+        } inakjak is(node, parser.Takt) {
+            nas.print_takt(cast(node, parser.Takt))
+        } inakjak is(node, parser.Return_node) {
+            nas.print_return(cast(node, parser.Return_node))
+        } inakjak is(node, parser.Break_node) {
+            nas.pis("break;")
+        } inakjak is(node, parser.Continue_node) {
+            nas.pis("continue;")
+        } inak {
+            nas.chyba_tu("функцію або клас можна оголосити лише на верхньому рівні програми")
+        }
+    }
+
+    # Тіло блоку. Оголошене всередині не видно зовні
+    baza print_body(body -> parser.AST[]) {
+        ulozene -> string:string = nas.premenne
+        nas.odsad = nas.odsad + 1
+        takt child body {
+            nas.print_tree(child)
+        }
+        nas.odsad = nas.odsad - 1
+        nas.premenne = ulozene
+    }
+
+    # print(a, b) -> cout << a << ' ' << b << endl;
+    baza print_print(p -> parser.Print) {
+        nas.vt = p.str
+        nas.vp = 0
+        nas.vlastny_typ = true
+        res -> string = "cout"
+        cykl nas.sled() != "" {
+            kus -> string = nas.vyraz()
+            jak nas.zlozeny {
+                kus = "(" + kus + ")"
+            }
+            res = res + " << " + kus
+            jak nas.sled() != "" {
+                nas.zavri(",")
+                res = res + " << ' '"
+            }
+        }
+        nas.vlastny_typ = false
+        nas.pis(res + " << endl;")
+    }
+
+    baza print_jak(j -> parser.Jak, zaciatok -> string) -> void {
+        nas.riadok = j.riadok
+        nas.oznac_miesto()
+        nas.pis(zaciatok + "if (" + nas.preklad(j.condition) + ") {")
+        nas.print_body(j.true_branch)
+        jak j.false_branch.empty() {
+            nas.pis("}")
+            return
+        }
+        jak j.false_branch.size() == 1 {
+            jak is(j.false_branch[0], parser.Jak) {
+                nas.print_jak(cast(j.false_branch[0], parser.Jak), "} else ")
+                return
+            }
+        }
+        nas.pis("} else {")
+        nas.print_body(j.false_branch)
+        nas.pis("}")
+    }
+
+    baza print_takt(t -> parser.Takt) {
+        nas.vlastny_typ = true
+        kolekcia -> string = nas.preklad(t.condition)
+        nas.vlastny_typ = false
+        druh -> string = nas.typ_v_cykle(nas.typ_v)
+        nas.pis("for (const auto &" + t.name + " : " + kolekcia + ") {")
+        ulozene -> string:string = nas.premenne
+        nas.premenne[t.name] = druh
+        nas.print_body(t.body)
+        nas.premenne = ulozene
+        nas.pis("}")
+    }
+
+    baza print_return(r -> parser.Return_node) -> void {
+        jak r.expr.empty() {
+            nas.pis("return;")
+            return
+        }
+        # [1, 2] має сам визначити свій тип, якщо тип результату не вказує на список прямо
+        nas.vlastny_typ = (nas.navrat_fun == "") abo nas.zacina(nas.navrat_fun, "Variant<") abo nas.ma_ciarku(r.expr)
+        hodnota -> string = nas.preklad_zoznam(r.expr)
+        nas.vlastny_typ = false
+        jak hodnota == "nullptr" {
+            nas.typ_v = "nic"
+        }
+        nas.navraty.append(nas.typ_v)
+        nas.pis("return " + hodnota + ";")
+    }
+
+    # ------------------------------------------------------------ функції
+
+    # Чи можна зробити метод віртуальним: C++ не дозволяє це для шаблонів і auto
+    baza je_virtualna(x -> Telo) -> bool {
+        takt druh x.fun.arg_types {
+            jak druh == "" {
+                return false
+            }
+        }
+        return x.navrat_tela != ""
+    }
+
+    # Заголовок функції або методу.
+    # definicia: true — перед тілом (Dog::speak), false — оголошення наперед
+    baza podpis(x -> Telo, definicia -> bool) -> string {
+        f -> parser.Func_create = x.fun
+        sablona -> string = ""
+        parametre -> string = ""
+        takt k range(0, f.arg_func.size()) {
+            druh -> string = nas.clean_type(f.arg_types[k])
+            jak druh == "" {
+                druh = "T" + string(k)
+                jak sablona != "" {
+                    sablona = sablona + ", "
+                }
+                sablona = sablona + "typename " + druh
+            } inakjak druh == "File" {
+                druh = "File&"
+            }
+            jak parametre != "" {
+                parametre = parametre + ", "
+            }
+            parametre = parametre + druh + " " + f.arg_func[k]
+        }
+
+        navrat_f -> string = x.navrat_tela
+        jak navrat_f == "" {
+            navrat_f = "auto"
+        }
+        nazov -> string = f.name
+        kratke -> string = nas.kratke_meno(x.tr)
+        konstruktor -> bool = nas.je_konstruktor(x)
+        jak (x.tr != "") ta definicia {
+            nazov = kratke + "::" + nazov
+        }
+
+        res -> string = nazov + "(" + parametre + ")"
+        jak ne konstruktor {
+            res = navrat_f + " " + res
+        }
+        jak (x.tr != "") ta (ne definicia) ta (ne konstruktor) ta nas.je_virtualna(x) {
+            res = "virtual " + res
+        }
+        jak sablona != "" {
+            res = "template <" + sablona + "> " + res
+        }
+        jak konstruktor ta definicia ta (nas.triedy[x.tr] != "") {
+            res = res + " : " + nas.triedy[x.tr] + "()"
+        }
+        return res
+    }
+
+    baza je_konstruktor(x -> Telo) -> bool {
+        return (x.tr != "") ta (x.fun.name == nas.kratke_meno(x.tr))
+    }
+
+    baza print_fun(x -> Telo) {
+        f -> parser.Func_create = x.fun
+        nas.riadok = f.riadok
+        nas.trieda = x.tr
+        nas.v_tele = true
+        nas.v_konstruktore = nas.je_konstruktor(x)
+        nas.navrat_fun = x.navrat_tela
+        nas.navraty.clear()
+        ulozene -> string:string = nas.premenne
+        nas.volne_parametre.clear()
+        takt k range(0, f.arg_func.size()) {
+            nas.premenne[f.arg_func[k]] = nas.clean_type(f.arg_types[k])
+            jak f.arg_types[k] == "" {
+                nas.volne_parametre.append(f.arg_func[k])
+            }
+        }
+        nas.oznac_miesto()
+        nas.pis(nas.podpis(x, true) + " {")
+        nas.print_body(f.body)
+        jak (ne f.vracia) ta (x.navrat_tela != "void") ta (x.navrat_tela != "") {
+            nas.pis("  return {};")              # порожній метод-заготовка: baza area() {}
+        }
+        nas.pis("}")
+        nas.pis("")
+        nas.premenne = ulozene
+        nas.volne_parametre.clear()
+        nas.trieda = ""
+        nas.v_tele = false
+        nas.v_konstruktore = false
+    }
+
+    # C++ знає тип 'auto' лише після тіла функції, тому такі функції друкуємо
+    # перед тими, хто їх викликає
+    baza print_telo(x -> Telo) -> void {
+        jak x.hotove {
+            return
+        }
+        x.hotove = true
+        vsetky -> Telo[] = nas.tela
+        takt y vsetky {
+            jak (y.navrat_tela == "") ta (y.modul_tela == x.modul_tela) {
+                jak nas.v_zozname(x.fun.volania, y.fun.name) {
+                    nas.print_telo(y)
+                }
+            }
+        }
+        nas.print_fun(x)
+    }
+
+    # ------------------------------------------------------------ типи результатів
+
+    # Спільний тип двох значень: int і double -> double, "" — спільного немає
+    baza spolocny_typ(a -> string, b -> string) -> string {
+        jak (a == b) abo (b == "nic") {
+            return a
+        }
+        jak a == "nic" {
+            return b
+        }
+        jak lexer.je_v(" int double ", a) ta lexer.je_v(" int double ", b) {
+            return "double"
+        }
+        jak lexer.je_v(" string literal ", a) ta lexer.je_v(" string literal ", b) {
+            return "string"
+        }
+        return ""
+    }
+
+    # Перекладає функцію начорно і дивиться, що вона повертає. "" — не вдалося визначити
+    baza odvod_navrat(x -> Telo) -> string {
+        jak ne x.fun.vracia {
+            return "void"
+        }
+        kod -> string = nas.vystup
+        cislo -> int = nas.pocitadlo
+        nas.modul = x.modul_tela
+        nas.subor = x.cesta
+        nas.print_fun(x)
+        nas.vystup = kod
+        nas.pocitadlo = cislo
+        nas.posledne_miesto = ""
+
+        res -> string = "nic"
+        takt druh nas.navraty {
+            res = nas.spolocny_typ(res, druh)
+            jak (res == "") abo (druh == "") abo (druh == "list<>") {
+                return ""
+            }
+        }
+        jak res == "literal" {
+            return "string"
+        }
+        jak res == "nic" {
+            return ""
+        }
+        return res
+    }
+
+    # Типи для викликів за ім'ям. Якщо однойменні функції повертають різне, тип невідомий
+    baza obnov_funkcie() {
+        nas.funkcie.clear()
+        vsetky -> Telo[] = nas.tela
+        takt x vsetky {
+            jak ne nas.funkcie.has_key(x.kluc) {
+                nas.funkcie[x.kluc] = x.navrat_tela
+            } inakjak nas.funkcie[x.kluc] != x.navrat_tela {
+                nas.funkcie[x.kluc] = ""
+            }
+        }
+    }
+
+    # Виводить типи, яких програміст не вказав. Чого не вдалося — виведе сам C++ (auto)
+    baza odvod_typy() {
+        vsetky -> Telo[] = nas.tela
+        znova -> bool = true
+        cykl znova {
+            takt x vsetky {
+                jak ne x.pevny {
+                    x.navrat_tela = ""
+                }
+            }
+            zmena -> bool = true
+            cykl zmena {
+                zmena = false
+                nas.obnov_funkcie()
+                takt x vsetky {
+                    jak (ne x.pevny) ta (x.navrat_tela == "") {
+                        x.navrat_tela = nas.odvod_navrat(x)
+                        jak x.navrat_tela != "" {
+                            zmena = true
+                        }
+                    }
+                }
+            }
+            # Уточнений тип одного методу міг змінити решту, тому рахуємо все спочатку
+            znova = nas.zosulad_metody()
+        }
+        nas.obnov_funkcie()
+    }
+
+    # Метод батьківського класу, який перевизначає x, або nic
+    baza povodny(x -> Telo) -> Telo {
+        jak (x.tr == "") abo nas.je_konstruktor(x) {
+            return nic
+        }
+        vsetky -> Telo[] = nas.tela
+        predok -> string = nas.triedy[x.tr]
+        cykl predok != "" {
+            takt y vsetky {
+                jak (y.tr == predok) ta (y.fun.name == x.fun.name) {
+                    return y
+                }
+            }
+            predok = nas.triedy[predok]
+        }
+        return nic
+    }
+
+    # Перевизначений метод мусить повертати той самий тип, що й батьківський, інакше
+    # C++ не зробить його віртуальним. Повертає true, якщо якийсь тип уточнено
+    baza zosulad_metody() -> bool {
+        vsetky -> Telo[] = nas.tela
+        takt x vsetky {
+            y -> Telo = nas.povodny(x)
+            jak y != nic {
+                jak x.navrat_tela != y.navrat_tela {
+                    a -> string = y.navrat_tela
+                    b -> string = x.navrat_tela
+                    spolocny -> string = ""
+                    jak (a != "") ta (b != "") {
+                        spolocny = nas.spolocny_typ(a, b)
+                    }
+                    jak (ne y.pevny) ta (ne y.fun.vracia) {
+                        spolocny = b                     # baza area() {} — лише заготовка
+                    }
+                    jak (ne x.pevny) ta (ne y.pevny) {
+                        x.navrat_tela = spolocny
+                        y.navrat_tela = spolocny
+                        x.pevny = true
+                        y.pevny = true
+                        return true
+                    }
+                    jak (ne x.pevny) ta ((b == "") abo (spolocny == a)) {
+                        x.navrat_tela = a
+                        x.pevny = true
+                        return true
+                    }
+                    jak (ne y.pevny) ta ((a == "") abo (spolocny == b)) {
+                        y.navrat_tela = b
+                        y.pevny = true
+                        return true
+                    }
+                }
+            }
+        }
+        return false
+    }
+
+    baza rovnake_parametre(x -> Telo, y -> Telo) -> bool {
+        jak x.fun.arg_types.size() != y.fun.arg_types.size() {
+            return false
+        }
+        takt k range(0, x.fun.arg_types.size()) {
+            jak x.fun.arg_types[k] != y.fun.arg_types[k] {
+                return false
+            }
+        }
+        return true
+    }
+
+    # Попереджає про метод, який перевизначено, але через батьківський клас він
+    # не викличеться
+    baza skontroluj_metody() {
+        vsetky -> Telo[] = nas.tela
+        takt x vsetky {
+            y -> Telo = nas.povodny(x)
+            jak y != nic {
+                nas.subor = x.cesta
+                nas.riadok = x.fun.riadok
+                virtualne -> bool = nas.je_virtualna(x) ta nas.je_virtualna(y) ta nas.rovnake_parametre(x, y)
+                jak ne virtualne {
+                    print_chyba("Увага (" + x.cesta + ", рядок " + string(x.fun.riadok) + "): метод '" + x.fun.name + "' перевизначає метод класу '" + y.tr + "', але виклик через '" + y.tr + "' піде в стару версію. Вкажи в обох класах однакові типи параметрів і результату: baza " + x.fun.name + "(a -> int) -> int")
+                } inakjak x.navrat_tela != y.navrat_tela {
+                    nas.chyba_tu("метод '" + x.fun.name + "' повертає " + x.navrat_tela + ", а в батьківському класі '" + y.tr + "' — " + y.navrat_tela + ". Типи мають збігатися")
+                }
+            }
+        }
+    }
+
+    # ------------------------------------------------------------ класи
+
+    # Клас із полями й заголовками методів. Тіла методів друкуємо після всіх класів,
+    # щоб класи могли звертатися один до одного
+    baza print_typ(t -> parser.Typ) {
+        nas.riadok = t.riadok
+        tr -> string = nas.cele_meno(nas.modul, t.name)
+        hlavicka -> string = "class " + t.name
+        rodic -> string = nas.triedy[tr]
+        jak rodic != "" {
+            hlavicka = hlavicka + " : public " + rodic
+        } inak {
+            hlavicka = hlavicka + " : public std::enable_shared_from_this<" + t.name + ">"
+        }
+        nas.pis(hlavicka + " {")
+        nas.pis("public:")
+        nas.odsad = nas.odsad + 1
+
+        konstruktor -> bool = false
+        prazdny -> bool = false                 # чи є конструктор без параметрів
+        clenovia -> parser.AST[] = t.body
+        takt node clenovia {
+            nas.riadok = node.riadok
+            jak is(node, parser.Variables) {
+                v = cast(node, parser.Variables)
+                druh -> string = nas.typ_premennej(v)
+                nas.oznac_miesto()
+                jak v.value.empty() {
+                    nas.pis(druh + " " + v.target[0] + "{};")
+                } inak {
+                    nas.pis(druh + " " + v.target[0] + " = " + nas.preklad(v.value) + ";")
+                }
+            }
+        }
+        vsetky -> Telo[] = nas.tela
+        takt x vsetky {
+            jak x.tr == tr {
+                nas.riadok = x.fun.riadok
+                nas.oznac_miesto()
+                nas.pis(nas.podpis(x, false) + ";")
+                jak nas.je_konstruktor(x) {
+                    konstruktor = true
+                    jak x.fun.arg_func.empty() {
+                        prazdny = true
+                    }
+                }
+            }
+        }
+
+        jak konstruktor ta (ne prazdny) {
+            # Дочірні класи викликають конструктор без параметрів
+            nas.odsad = nas.odsad - 1
+            nas.pis("protected:")
+            nas.odsad = nas.odsad + 1
+            nas.pis(t.name + "() = default;")
+            nas.odsad = nas.odsad - 1
+            nas.pis("public:")
+            nas.odsad = nas.odsad + 1
+        }
+        jak (ne konstruktor) ta (rodic != "") {
+            # Без власного конструктора клас бере батьківський
+            nas.pis("using " + rodic + "::" + nas.kratke_meno(rodic) + ";")
+        }
+        nas.pis("virtual ~" + t.name + "() = default;")
+        nas.odsad = nas.odsad - 1
+        nas.pis("};")
+        nas.pis("")
+    }
+
+    # Батьківський клас C++ має бачити раніше за дочірній. Так само клас, об'єкт
+    # якого створюється в значенні поля
+    baza print_triedu(nazov -> string, nodes -> parser.AST[]) -> void {
+        jak nas.v_zozname(nas.hotove_triedy, nazov) {
+            return
+        }
+        takt node nodes {
+            jak is(node, parser.Typ) ta (node.name == nazov) {
+                nas.hotove_triedy.append(nazov)
+                t = cast(node, parser.Typ)
+                nas.print_triedu(t.podoba, nodes)
+                takt clen t.body {
+                    jak is(clen, parser.Variables) {
+                        v = cast(clen, parser.Variables)
+                        takt slovo v.value {
+                            nas.print_triedu(slovo, nodes)
+                        }
+                    }
+                }
+                nas.print_typ(t)
+            }
+        }
+    }
+
+    # ------------------------------------------------------------ огляд програми
+
+    baza collect_all_classes(nodes -> parser.AST[], modul_mena -> string) {
+        takt node nodes {
+            jak is(node, parser.Typ) {
+                nas.triedy[nas.cele_meno(modul_mena, node.name)] = ""
+            }
+        }
+    }
+
+    baza pridaj_telo(f -> parser.Func_create, tr -> string) {
+        nas.riadok = f.riadok
+        x = Telo()
+        x.fun = f
+        x.tr = tr
+        x.kluc = nas.cele_meno(nas.modul, f.name)
+        jak tr != "" {
+            x.kluc = tr + "." + f.name
+        }
+        x.modul_tela = nas.modul
+        x.cesta = nas.subor
+        x.navrat_tela = nas.clean_type(f.return_type)
+        x.pevny = x.navrat_tela != ""
+        jak (ne x.pevny) ta (ne f.vracia) ta ((tr == "") abo (ne f.body.empty())) {
+            x.navrat_tela = "void"
+            x.pevny = true
+        }
+        nas.tela.append(x)
+    }
+
+    # Типи полів, методів і функцій. Викликається, коли всі класи вже відомі
+    baza collect_types(nodes -> parser.AST[], modul_mena -> string) {
+        nas.modul = modul_mena
+        takt node nodes {
+            nas.riadok = node.riadok
+            jak is(node, parser.Func_create) {
+                nas.pridaj_telo(cast(node, parser.Func_create), "")
+            } inakjak is(node, parser.Typ) {
+                nas.collect_class(cast(node, parser.Typ))
+            } inakjak is(node, parser.Variables) ta (modul_mena != "") {
+                v = cast(node, parser.Variables)
+                takt cielove v.target {
+                    nas.polia[nas.cele_meno(modul_mena, cielove)] = ""
+                }
+                jak v.target.size() == 1 {
+                    nas.polia[nas.cele_meno(modul_mena, v.target[0])] = nas.typ_premennej(v)
+                }
+            }
+        }
+    }
+
+    baza collect_class(t -> parser.Typ) {
+        tr -> string = nas.cele_meno(nas.modul, t.name)
+        jak t.podoba != "" {
+            rodic -> string = nas.najdi_triedu(t.podoba)
+            jak rodic == "" {
+                nas.chyba_tu("клас '" + t.name + "' наслідує невідомий клас '" + t.podoba + "'")
+            }
+            nas.triedy[tr] = rodic
+            # Чи не повернемось ми від батька до батька знову до себе
+            cykl (rodic != "") ta (rodic != tr) {
+                rodic = nas.triedy[rodic]
+            }
+            jak rodic == tr {
+                nas.chyba_tu("клас '" + t.name + "' наслідує сам себе")
+            }
+        }
+        clenovia -> parser.AST[] = t.body
+        takt node clenovia {
+            nas.riadok = node.riadok
+            jak is(node, parser.Variables) {
+                v = cast(node, parser.Variables)
+                jak (v.type == "") abo (v.target.size() != 1) {
+                    nas.chyba_tu("полю класу потрібен тип: " + v.target[0] + " -> int = 0")
+                }
+                nas.polia[tr + "." + v.target[0]] = nas.typ_premennej(v)
+            } inakjak is(node, parser.Func_create) {
+                nas.pridaj_telo(cast(node, parser.Func_create), tr)
+            } inak {
+                nas.chyba_tu("у класі можуть бути лише поля та методи")
+            }
+        }
+    }
+
+    # ------------------------------------------------------------ програма
+
+    # Класи, функції та змінні одного файлу. Модуль отримує власний простір імен
+    baza print_modul(nodes -> parser.AST[], nazov -> string) {
+        vstavane_premenne -> string:string = nas.premenne
+        nas.modul = nazov
+        nas.hotove_triedy.clear()
+        jak nazov != "" {
+            nas.pis("namespace " + nazov + " {")
+            nas.pis("")
+        }
+
+        takt node nodes {
+            jak is(node, parser.Typ) {
+                nas.pis("class " + node.name + ";")
+            }
+        }
+        takt node nodes {
+            jak is(node, parser.Typ) {
+                nas.print_triedu(node.name, nodes)
+            }
+        }
+        vsetky -> Telo[] = nas.tela
+        takt x vsetky {
+            jak (x.tr == "") ta (x.modul_tela == nazov) {
+                nas.riadok = x.fun.riadok
+                nas.oznac_miesto()
+                nas.pis(nas.podpis(x, false) + ";")
+            }
+        }
+        nas.pis("")
+
+        jak nazov != "" {
+            takt node nodes {
+                jak is(node, parser.Variables) {
+                    nas.print_tree(node)
+                } inakjak (ne is(node, parser.Typ)) ta (ne is(node, parser.Func_create)) {
+                    nas.riadok = node.riadok
+                    nas.chyba_tu("у модулі можуть бути лише функції, класи та змінні")
+                }
+            }
+        }
+        nas.premenne = vstavane_premenne
+        takt x vsetky {
+            jak x.modul_tela == nazov {
+                nas.print_telo(x)
+            }
+        }
+        jak nazov != "" {
+            nas.pis("}")
+            nas.pis("")
+        }
+    }
+
+    # Перекладає всю програму і повертає код C++
+    baza print_ast(tree -> parser.AST, moduly_programu -> parser.Import[]) -> string {
+        hlavny_subor -> string = nas.subor
+        nas.premenne = {{"arg", "list<string>"}, {"console", "Console_Origin"}}
+        nas.vstavane = {{"_int", "int"}, {"_double", "double"}, {"_float", "float"}, {"_char", "char"}, {"_bool", "bool"}, {"_string", "string"}, {"f_open", "File"}, {"riadok_trim", "string"}, {"riadok_replace", "string"}, {"riadok_split", "list<string>"}, {"prostredie", "string"}}
+
+        takt imp moduly_programu {
+            nas.mena_modulov.append(imp.name)
+            nas.collect_all_classes(imp.import_body, imp.name)
+        }
+        nas.collect_all_classes(tree.rekurzia, "")
+        takt imp moduly_programu {
+            nas.subor = imp.cesta
+            nas.collect_types(imp.import_body, imp.name)
+        }
+        nas.subor = hlavny_subor
+        nas.collect_types(tree.rekurzia, "")
+        nas.odvod_typy()
+        nas.skontroluj_metody()
+
+        takt hlavicka riadok_split("iostream fstream vector string tuple variant memory", " ") {
+            nas.pis("#include <" + hlavicka + ">")
+        }
+        nas.pis("#include \"libraries/originb.h\"")
+        nas.pis("#include \"libraries/riadok.h\"")
+        nas.pis("using namespace std;")
+        nas.pis("static myArray<string> arg;")
+        nas.pis("")
+
+        takt imp moduly_programu {
+            nas.subor = imp.cesta
+            nas.print_modul(imp.import_body, imp.name)
+        }
+        nas.subor = hlavny_subor
+        nas.print_modul(tree.rekurzia, "")
+
+        nas.pis("int main(int ori_argc, char* ori_argv[]) {")
+        nas.odsad = 1
+        nas.pis("for (int i = 0; i < ori_argc; ++i) arg.append(ori_argv[i]);")
+        takt node tree.rekurzia {
+            jak (ne is(node, parser.Func_create)) ta (ne is(node, parser.Typ)) {
+                nas.print_tree(node)
+            }
+        }
+        nas.pis("return 0;")
+        nas.odsad = 0
+        nas.pis("}")
+        return nas.vystup
+    }
+}

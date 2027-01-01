@@ -1,0 +1,45 @@
+# Типи результату, яких програміст не вказав
+typ Shape() {
+    baza area() { return 0 }
+    baza twice() { return nas.area() * 2 }
+    baza label() { return "shape" }
+    baza corners() {}                # заготовка: тип задає дочірній клас
+}
+typ Circle(Shape) {
+    r -> double = 1.5
+    baza area() { return nas.r * nas.r }
+    baza label() { return "circle " + string(2) }
+}
+typ Square(Shape) {
+    a -> int = 3
+    baza area() { return nas.a * nas.a }
+    baza corners() { return 4 }
+}
+shapes -> Shape = [Shape(), Circle(), Square()]
+takt s shapes { print(s.area(), s.twice(), s.label(), s.corners()) }
+
+typ Base() { baza v() -> double { return 1 } }
+typ Child(Base) { baza v() { return 2 } }
+xs -> Base = [Base(), Child()]
+takt x xs { print(x.v() / 4) }
+
+# Результат не повинен обрізатися
+typ Box() { baza size() { return 2.5 } }
+baza get(b) { return b.size() }
+baza half(x -> int) { return x / 2.0 }
+baza ratio(a -> int, b -> double) { return a * b }
+print(get(Box()), half(3), ratio(3, 0.5))
+
+baza fact(n) {
+    jak n < 2 { return 1 }
+    return n * fact(n - 1)
+}
+baza word(n -> int) {
+    jak n == 0 { return "zero" }
+    return string(n)
+}
+baza maybe(n -> int) {
+    jak n == 0 { return nic }
+    return Circle()
+}
+print(fact(5), word(0), word(7), maybe(0) == nic, maybe(1).r)

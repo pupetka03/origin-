@@ -40,13 +40,16 @@ int verific_var(vector<string> &var, string x) {
 }
 
 static bool is_in_string_literal(const string& str, size_t pos) {
-    int quotes = 0;
+    char quote = 0; // лапка, яка відкрила поточний рядок, або 0 поза рядком
     for (size_t i = 0; i < pos && i < str.size(); ++i) {
-        if (str[i] == '"' && (i == 0 || str[i - 1] != '\\')) {
-            quotes++;
+        if (quote != 0) {
+            if (str[i] == '\\') i++; // екранований символ не закриває рядок
+            else if (str[i] == quote) quote = 0;
+        } else if (str[i] == '"' || str[i] == '\'') {
+            quote = str[i];
         }
     }
-    return (quotes % 2 != 0);
+    return quote != 0;
 }
 
 string clean_expression_string(string expr) {

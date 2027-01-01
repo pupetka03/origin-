@@ -1,0 +1,573 @@
+# ============================================================================
+# 1. Вузли дерева програми (AST)
+# ============================================================================
+
+typ AST() {
+    name -> string
+    riadok -> int = 0               # рядок програми, з якого взято вузол
+    rekurzia -> AST[]               # інструкції програми (лише в кореня дерева)
+}
+
+typ Func_create(AST) {
+    arg_func -> string[]            # імена параметрів
+    arg_types -> string[]           # їхні типи, "" — без типу
+    return_type -> string           # тип після '->', "" — не вказаний
+    vracia -> bool = false          # чи є в тілі return зі значенням
+    volania -> string[]             # імена, які тіло викликає як функції
+    body -> AST[]
+}
+
+# Інструкція-виклик: f(x), obj.metoda(x), m[0].append(x)
+typ Call_func(AST) {
+    expr -> string[]
+}
+
+typ Variables(AST) {
+    target -> string[]              # ліворуч від '=': x, nas.x, m[i] або a, b
+    type -> string                  # тип після '->', "" — не вказаний
+    oper -> string                  # "=", "+=", ... або "", якщо значення немає
+    value -> string[]
+}
+
+# name — змінна циклу
+typ Takt(AST) {
+    condition -> string[]
+    body -> AST[]
+}
+
+typ Cykl(AST) {
+    condition -> string[]
+    body -> AST[]
+}
+
+typ Print(AST) {
+    str -> string[]
+}
+
+typ Jak(AST) {
+    condition -> string[]
+    true_branch -> AST[]
+    false_branch -> AST[]
+}
+
+typ Return_node(AST) {
+    expr -> string[]
+}
+
+typ Import(AST) {
+    cesta -> string                 # файл модуля
+    import_body -> AST[]
+}
+
+typ Typ(AST) {
+    podoba -> string                # батьківський клас, "" — немає
+    body -> AST[]
+}
+
+typ Break_node(AST) {}
+typ Continue_node(AST) {}
+
+
+# Модулі програми. Спільний для всіх файлів, тому кожен модуль читається один раз
+typ Moduly() {
+    mena -> string[]                # модулі, які вже зустрілися
+    zoznam -> Import[]              # готові: кожен стоїть після тих, які сам імпортує
+}
+
+
+# ============================================================================
+# 2. Парсер: токени -> дерево
+# ============================================================================
+
+typ Parser() {
+    subor -> string
+    moduly -> Moduly = nic
+    text -> string[]                # токени
+    riadky -> int[]                 # номер рядка для кожного токена
+    i -> int = 0                    # позиція в токенах
+    vracia -> bool = false          # чи бачили return зі значенням у поточній функції
+
+    # ------------------------------------------------------------ допоміжні
+
+    # Токен за posun позицій від поточного, "" — після кінця файлу
+    baza tok(posun -> int) -> string {
+        k -> int = nas.i + posun
+        jak k < nas.text.size() {
+            return nas.text[k]
+        }
+        return ""
+    }
+
+    baza cislo_riadka() -> int {
+        jak nas.i < nas.riadky.size() {
+            return nas.riadky[nas.i]
+        }
+        jak nas.riadky.empty() {
+            return 1
+        }
+        return nas.riadky[nas.riadky.size() - 1]
+    }
+
+    baza chyba_tu(text_chyby -> string) {
+        lexer.chyba(nas.subor, nas.cislo_riadka(), text_chyby)
+    }
+
+    # Токен для повідомлення про помилку
+    baza ukaz(t -> string) -> string {
+        jak t == "" {
+            return "кінець файлу"
+        }
+        jak t == "\n" {
+            return "кінець рядка"
+        }
+        jak t[0] == '_' {
+            return "'" + t.substr(1) + "'"
+        }
+        return "'" + t + "'"
+    }
+
+    baza preskoc_riadky() {
+        cykl nas.tok(0) == "\n" {
+            nas.i = nas.i + 1
+        }
+    }
+
+    baza ocakavaj(t -> string, kde -> string) {
+        jak nas.tok(0) != t {
+            nas.chyba_tu("очікувався символ '" + t + "' " + kde + ", а тут " + nas.ukaz(nas.tok(0)))
+        }
+        nas.i = nas.i + 1
+    }
+
+    # Ім'я змінної, функції чи класу
+    baza meno(coho -> string) -> string {
+        t -> string = nas.tok(0)
+        znaky -> string = "(){}[],;.:+-*/%=<>!&|^~?@$`\\\"'\n"
+        jak (t == "") abo is_digit(t) {
+            nas.chyba_tu("очікувалося ім'я " + coho + ", а тут " + nas.ukaz(t))
+        }
+        jak znaky.find(t[0]) != -1 {
+            nas.chyba_tu("очікувалося ім'я " + coho + ", а тут " + nas.ukaz(t))
+        }
+        nas.i = nas.i + 1
+        return t
+    }
+
+    baza zmena_hlbky(t -> string) -> int {
+        jak lexer.je_v(" ( [ { ", t) {
+            return 1
+        }
+        jak lexer.je_v(" ) ] } ", t) {
+            return -1
+        }
+        return 0
+    }
+
+    # ------------------------------------------------------------ вирази і типи
+
+    # Токени виразу до кінця інструкції або до одного з токенів stop.
+    # Усередині дужок вираз може займати кілька рядків
+    baza citaj_vyraz(stop -> string) -> string[] {
+        res -> string[]
+        zaciatok -> int = nas.cislo_riadka()
+        hlbka -> int = 0
+        cykl nas.i < nas.text.size() {
+            t -> string = nas.tok(0)
+            jak (hlbka == 0) ta ((t == "\n") abo lexer.je_v(" ; } " + stop, t)) {
+                break
+            }
+            hlbka = hlbka + nas.zmena_hlbky(t)
+            jak hlbka < 0 {
+                nas.chyba_tu("зайва дужка '" + t + "'")
+            }
+            jak t != "\n" {
+                res.append(t)
+            }
+            nas.i = nas.i + 1
+        }
+        jak hlbka > 0 {
+            lexer.chyba(nas.subor, zaciatok, "не закрито дужку")
+        }
+        return res
+    }
+
+    # Вміст дужок, на яких стоїть парсер: (a, f(b)) -> a , f ( b )
+    baza citaj_zatvorky() -> string[] {
+        res -> string[]
+        zaciatok -> int = nas.cislo_riadka()
+        hlbka -> int = 1
+        nas.i = nas.i + 1
+        cykl nas.i < nas.text.size() {
+            t -> string = nas.tok(0)
+            hlbka = hlbka + nas.zmena_hlbky(t)
+            nas.i = nas.i + 1
+            jak hlbka == 0 {
+                return res
+            }
+            jak t != "\n" {
+                res.append(t)
+            }
+        }
+        lexer.chyba(nas.subor, zaciatok, "не закрито дужку")
+        return res
+    }
+
+    # Тип після '->' одним рядком: list[int] -> "_list[_int]". Якщо '->' немає, повертає ""
+    baza citaj_typ(stop -> string) -> string {
+        res -> string = ""
+        jak nas.tok(0) != "->" {
+            return res
+        }
+        nas.i = nas.i + 1
+        hlbka -> int = 0
+        cykl nas.i < nas.text.size() {
+            t -> string = nas.tok(0)
+            jak (hlbka == 0) ta lexer.je_v(" ; } " + stop, t) {
+                break
+            }
+            jak (t == "\n") ta (hlbka == 0) ta (ne lexer.je_v(stop, "{")) {
+                break
+            }
+            jak lexer.je_v(" ( [ < ", t) {
+                hlbka = hlbka + 1
+            }
+            jak lexer.je_v(" ) ] > ", t) {
+                hlbka = hlbka - 1
+            }
+            jak t == "::" {
+                t = "."
+            }
+            jak t != "\n" {
+                res = res + t
+            }
+            nas.i = nas.i + 1
+        }
+        jak res == "" {
+            nas.chyba_tu("після '->' очікувався тип")
+        }
+        return res
+    }
+
+    # Умова jak і cykl або колекція takt — усе до '{'
+    baza citaj_podmienku(prikaz -> string) -> string[] {
+        res -> string[]
+        zaciatok -> int = nas.cislo_riadka()
+        hlbka -> int = 0
+        cykl (nas.tok(0) != "{") abo (hlbka > 0) {
+            t -> string = nas.tok(0)
+            jak (t == "") abo ((t == "}") ta (hlbka == 0)) {
+                lexer.chyba(nas.subor, zaciatok, "очікувався символ '{' після умови '" + prikaz + "'")
+            }
+            jak t == "=" {
+                nas.chyba_tu("в умові стоїть '=' (присвоєння). Для порівняння потрібно '=='")
+            }
+            hlbka = hlbka + nas.zmena_hlbky(t)
+            nas.i = nas.i + 1
+            jak t != "\n" {
+                res.append(t)
+                continue
+            }
+            # Новий рядок: далі має бути '{' або продовження умови, інакше '{' забули
+            nas.preskoc_riadky()
+            jak (hlbka == 0) ta (nas.tok(0) != "{") ta (ne res.empty()) {
+                spojky -> string = " && || == != < > <= >= + - * / % "
+                jak (ne lexer.je_v(spojky, nas.tok(0))) ta (ne lexer.je_v(spojky, res[res.size() - 1])) {
+                    lexer.chyba(nas.subor, zaciatok, "очікувався символ '{' після умови '" + prikaz + "'")
+                }
+            }
+        }
+        jak res.empty() {
+            nas.chyba_tu("після '" + prikaz + "' немає умови")
+        }
+        return res
+    }
+
+    # ------------------------------------------------------------ блоки
+
+    # Блок { ... } разом із дужками; kde — для повідомлення про помилку
+    baza citaj_blok(kde -> string) -> AST[] {
+        nas.preskoc_riadky()
+        zaciatok -> int = nas.cislo_riadka()
+        nas.ocakavaj("{", kde)
+        return nas.parse_block(zaciatok)
+    }
+
+    # Інструкції до '}'. otvoreny — рядок, де відкрито блок, 0 — верхній рівень файлу
+    baza parse_block(otvoreny -> int) -> AST[] {
+        nodes -> AST[]
+        cykl nas.i < nas.text.size() {
+            t -> string = nas.tok(0)
+            jak t == "}" {
+                jak otvoreny == 0 {
+                    nas.chyba_tu("зайва дужка '}'")
+                }
+                nas.i = nas.i + 1
+                return nodes
+            }
+            jak (t == "\n") abo (t == ";") abo (t == "nic") {
+                nas.i = nas.i + 1
+                continue
+            }
+            jak (t == "import") abo (t == "vkluci") {
+                nas.create_import()
+                continue
+            }
+            riad -> int = nas.cislo_riadka()
+            novy -> AST = nas.create_node(t)
+            novy.riadok = riad
+            nodes.append(novy)
+        }
+        jak otvoreny > 0 {
+            lexer.chyba(nas.subor, otvoreny, "блок '{' не закрито")
+        }
+        return nodes
+    }
+
+    baza create_node(t -> string) -> AST {
+        jak t == "baza" {
+            return nas.create_fun()
+        } inakjak t == "typ" {
+            return nas.create_typ()
+        } inakjak t == "print" {
+            return nas.print_origin()
+        } inakjak t == "jak" {
+            return nas.create_jak()
+        } inakjak t == "cykl" {
+            return nas.create_cykl()
+        } inakjak t == "takt" {
+            return nas.create_takt()
+        } inakjak t == "return" {
+            return nas.create_return()
+        } inakjak t == "break" {
+            nas.i = nas.i + 1
+            return Break_node()
+        } inakjak t == "continue" {
+            nas.i = nas.i + 1
+            return Continue_node()
+        } inakjak (t == "inak") abo (t == "inakjak") {
+            nas.chyba_tu("'" + t + "' без 'jak' перед ним")
+        }
+        return nas.create_variable()
+    }
+
+    # ------------------------------------------------------------ інструкції
+
+    # Присвоєння, оголошення змінної або виклик функції
+    baza create_variable() -> AST {
+        prve -> string = nas.tok(0)
+        lave -> string[] = nas.citaj_vyraz(" -> = += -= *= /= %= ")
+        jak lave.empty() {
+            nas.chyba_tu("незрозуміла інструкція: " + nas.ukaz(nas.tok(0)))
+        }
+
+        jak lexer.je_v(" -> = += -= *= /= %= ", nas.tok(0)) {
+            v = Variables()
+            v.target = lave
+            v.type = nas.citaj_typ(" = ")
+            jak lexer.je_v(" = += -= *= /= %= ", nas.tok(0)) {
+                v.oper = nas.tok(0)
+                nas.i = nas.i + 1
+                v.value = nas.citaj_vyraz("")
+                jak v.value.empty() {
+                    nas.chyba_tu("після '" + v.oper + "' немає значення")
+                }
+            }
+            return v
+        }
+
+        jak lave[lave.size() - 1] != ")" {
+            nas.chyba_tu("незрозуміла інструкція, що починається з " + nas.ukaz(prve))
+        }
+        volanie = Call_func()
+        volanie.expr = lave
+        return volanie
+    }
+
+    baza print_origin() -> Print {
+        p = Print()
+        nas.i = nas.i + 1
+        jak nas.tok(0) != "(" {
+            nas.chyba_tu("після 'print' очікувалася дужка '('")
+        }
+        p.str = nas.citaj_zatvorky()
+        return p
+    }
+
+    baza create_return() -> Return_node {
+        r = Return_node()
+        nas.i = nas.i + 1
+        r.expr = nas.citaj_vyraz("")
+        jak ne r.expr.empty() {
+            nas.vracia = true
+        }
+        return r
+    }
+
+    baza create_jak() -> Jak {
+        j = Jak()
+        j.riadok = nas.cislo_riadka()
+        nas.i = nas.i + 1
+        j.condition = nas.citaj_podmienku("jak")
+        j.true_branch = nas.citaj_blok("після умови 'jak'")
+
+        # inakjak та inak можуть стояти і на наступному рядку
+        nas.preskoc_riadky()
+        jak nas.tok(0) == "inakjak" {
+            j.false_branch.append(nas.create_jak())
+        } inakjak nas.tok(0) == "inak" {
+            nas.i = nas.i + 1
+            j.false_branch = nas.citaj_blok("після 'inak'")
+        }
+        return j
+    }
+
+    baza create_cykl() -> Cykl {
+        c = Cykl()
+        nas.i = nas.i + 1
+        c.condition = nas.citaj_podmienku("cykl")
+        c.body = nas.citaj_blok("після умови 'cykl'")
+        return c
+    }
+
+    baza create_takt() -> Takt {
+        t = Takt()
+        nas.i = nas.i + 1
+        t.name = nas.meno("змінної циклу 'takt'")
+        t.condition = nas.citaj_podmienku("takt")
+        t.body = nas.citaj_blok("після 'takt'")
+        return t
+    }
+
+    # baza meno(a, b -> int) -> string { ... }
+    baza create_fun() -> Func_create {
+        f = Func_create()
+        nas.i = nas.i + 1
+        f.name = nas.meno("функції")
+        nas.preskoc_riadky()
+        nas.ocakavaj("(", "після імені функції")
+        nas.preskoc_riadky()
+        cykl nas.tok(0) != ")" {
+            f.arg_func.append(nas.meno("параметра"))
+            nas.preskoc_riadky()
+            f.arg_types.append(nas.citaj_typ(" , ) = "))
+            nas.preskoc_riadky()
+            jak nas.tok(0) == "," {
+                nas.i = nas.i + 1
+                nas.preskoc_riadky()
+            } inakjak nas.tok(0) != ")" {
+                nas.chyba_tu("у списку параметрів очікувалася ',' або ')', а тут " + nas.ukaz(nas.tok(0)))
+            }
+        }
+        nas.i = nas.i + 1
+        nas.preskoc_riadky()
+        f.return_type = nas.citaj_typ(" { ")
+
+        vonkajsia -> bool = nas.vracia
+        nas.vracia = false
+        zaciatok -> int = nas.i
+        f.body = nas.citaj_blok("перед тілом функції")
+        f.vracia = nas.vracia
+        nas.vracia = vonkajsia
+
+        takt k range(zaciatok, nas.i - 1) {
+            jak nas.text[k + 1] == "(" {
+                f.volania.append(nas.text[k])
+            }
+        }
+        return f
+    }
+
+    # typ Meno(Rodic) { polia i metody }
+    baza create_typ() -> Typ {
+        t = Typ()
+        nas.i = nas.i + 1
+        t.name = nas.meno("класу")
+        jak nas.tok(0) == "(" {
+            takt cast_mena nas.citaj_zatvorky() {
+                jak cast_mena == "::" {
+                    t.podoba = t.podoba + "."
+                } inak {
+                    t.podoba = t.podoba + cast_mena
+                }
+            }
+        }
+        t.body = nas.citaj_blok("після назви класу")
+        return t
+    }
+
+    # ------------------------------------------------------------ модулі
+
+    # import meno   або   vkluci "priecinok/meno"
+    baza create_import() -> void {
+        nas.i = nas.i + 1
+        cesta -> string = nas.tok(0)
+        jak (cesta != "") ta (cesta[0] == '"') {
+            cesta = cesta.substr(1, cesta.size() - 2)
+            nas.i = nas.i + 1
+        } inak {
+            cesta = nas.meno("модуля")
+        }
+
+        # Простір імен називається як файл, без папки
+        lomka -> int = cesta.rfind("/")
+        nazov -> string = cesta.substr(lomka + 1)
+        takt hotovy nas.moduly.mena {
+            jak hotovy == nazov {
+                return
+            }
+        }
+        nas.moduly.mena.append(nazov)
+
+        imp = Import()
+        imp.name = nazov
+        imp.cesta = nas.najdi_modul(cesta)
+        jak imp.cesta == "" {
+            return
+        }
+        p = Parser()
+        p.subor = imp.cesta
+        p.moduly = nas.moduly
+        strom -> AST = p.parse(lexer.tokeny_suboru(imp.cesta))
+        imp.import_body = strom.rekurzia
+        nas.moduly.zoznam.append(imp)
+    }
+
+    # Шукає модуль поруч із файлом, що його імпортує, потім у звичних папках
+    baza najdi_modul(cesta -> string) -> string {
+        lomka -> int = nas.subor.rfind("/")
+        priecinky -> string[]
+        priecinky.append(nas.subor.substr(0, lomka + 1))
+        priecinky.append("")
+        priecinky.append("self_hosted/")
+        priecinky.append("libraries/")
+        takt priecinok priecinky {
+            jak subor_existuje(priecinok + cesta + ".ori") {
+                return priecinok + cesta + ".ori"
+            }
+        }
+        # Бібліотека origin підключена завжди, тому 'import origin' нічого не додає
+        jak cesta != "origin" {
+            nas.chyba_tu("не знайдено модуль '" + cesta + "' (файл " + cesta + ".ori)")
+        }
+        return ""
+    }
+
+    # ------------------------------------------------------------ вхід
+
+    baza parse(tokeny -> string[]) -> AST {
+        jak nas.moduly == nic {
+            nas.moduly = Moduly()
+        }
+        nas.text = tokeny
+        riad -> int = 1
+        takt t tokeny {
+            nas.riadky.append(riad)
+            jak t == "\n" {
+                riad = riad + 1
+            }
+        }
+        strom = AST()
+        strom.rekurzia = nas.parse_block(0)
+        return strom
+    }
+}

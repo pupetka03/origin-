@@ -9,7 +9,12 @@
 #include <tuple>
 #include <type_traits>
 #include <map>
+#include <memory>
 #include <cctype>
+#include <cstdlib>
+#ifndef _WIN32
+#include <sys/wait.h>
+#endif
 
 // Forward declaration of Variant
 template <typename... Args>
@@ -251,7 +256,8 @@ public:
         }
 
         auto operator*() const {
-            using ElemType = Variant<typename element_type_or_self<Args>::type...>;
+            // int[] abo int дає просто int, а не Variant<int, int>
+            using ElemType = typename pack_to_variant<unique_types_t<typename element_type_or_self<Args>::type...>>::type;
             return std::visit([](const auto& it) -> ElemType {
                 using I = std::decay_t<decltype(it)>;
                 if constexpr (std::is_pointer_v<I>) {
@@ -274,7 +280,7 @@ public:
             } else {
                 std::cerr << "Помилка виконання: Спроба ітерації по типу, що не підтримує обхід!" << std::endl;
                 exit(1);
-                return const_iterator(IterVar(nullptr));
+                return const_iterator(IterVar{});
             }
         }, *this);
     }
@@ -286,7 +292,7 @@ public:
             if constexpr (has_subscript_v<C>) {
                 return const_iterator(IterVar(container.end()));
             } else {
-                return const_iterator(IterVar(nullptr));
+                return const_iterator(IterVar{});
             }
         }, *this);
     }
@@ -329,6 +335,10 @@ private:
     std::vector<T> data;
 
 public:
+    // За цими типами Variant розуміє, що список можна перебирати в takt
+    using iterator = typename std::vector<T>::iterator;
+    using const_iterator = typename std::vector<T>::const_iterator;
+
     myArray() = default;
     myArray(std::initializer_list<T> init) : data(init) {}
 
@@ -336,8 +346,8 @@ public:
         data.push_back(val);
     }
 
-    template <typename... Args>
-    void append(const std::variant<Args...>& var) {
+    template <typename A, typename... Args>
+    void append(const std::variant<A, Args...>& var) {
         std::visit([this](const auto& val) {
             using V = std::decay_t<decltype(val)>;
             if constexpr (std::is_convertible_v<V, T>) {
@@ -349,8 +359,8 @@ public:
         }, var);
     }
 
-    template <typename... Args>
-    void append(const Variant<Args...>& var) {
+    template <typename A, typename... Args>
+    void append(const Variant<A, Args...>& var) {
         std::visit([this](const auto& val) {
             using V = std::decay_t<decltype(val)>;
             if constexpr (std::is_convertible_v<V, T>) {
@@ -362,10 +372,11 @@ public:
         }, var);
     }
 
-    T& operator[](size_t index) {
+    // Типи беремо з vector, бо vector<bool> не вміє повертати bool&
+    typename std::vector<T>::reference operator[](size_t index) {
         return data[index];
     }
-    const T& operator[](size_t index) const {
+    typename std::vector<T>::const_reference operator[](size_t index) const {
         return data[index];
     }
 
@@ -395,6 +406,34 @@ public:
 
 template <typename T>
 using list = myArray<T>;
+
+// Список без вказаного типу: x = [1, 2, 3]
+template <typename... T>
+auto ori_zoznam(T... prvky) {
+    using Spolocny = std::common_type_t<T...>;
+    using Prvok = std::conditional_t<std::is_same_v<Spolocny, const char*>, std::string, Spolocny>;
+    return myArray<Prvok>{static_cast<Prvok>(prvky)...};
+}
+
+// Доступ через крапку, коли компілятор не знає типу значення (параметр без типу,
+// результат функції без типу): об'єкти класів і вказівники розіменовуються,
+// літерал "текст" стає рядком, усе інше повертається як є.
+template <typename T>
+struct je_smernik : std::is_pointer<T> {};
+template <typename T>
+struct je_smernik<std::shared_ptr<T>> : std::true_type {};
+
+template <typename T>
+decltype(auto) ori_ref(T&& x) {
+    using V = std::decay_t<T>;
+    if constexpr (std::is_same_v<V, const char*> || std::is_same_v<V, char*>) {
+        return std::string(x);
+    } else if constexpr (je_smernik<V>::value) {
+        return (*x);
+    } else {
+        return std::forward<T>(x);
+    }
+}
 
 // ============================================================================
 // Text and Character Helpers / Текстові та Символьні Хелпери
@@ -554,13 +593,37 @@ inline double _double(const char* val) {
 
 template <typename T>
 string _string(T val) {
-    return to_string(val);
+    if constexpr (std::is_same_v<T, bool>) return val ? "true" : "false";
+    else if constexpr (std::is_same_v<T, char>) return string(1, val);
+    else return to_string(val);
 }
 inline string _string(const string& val) {
     return val;
 }
 inline string _string(const char* val) {
     return string(val);
+}
+
+template <typename T>
+float _float(T val) {
+    return static_cast<float>(val);
+}
+inline float _float(const string& val) {
+    return stof(val);
+}
+inline float _float(const char* val) {
+    return stof(val);
+}
+
+template <typename T>
+bool _bool(T val) {
+    return static_cast<bool>(val);
+}
+inline bool _bool(const string& val) {
+    return ori_bool(val);
+}
+inline bool _bool(const char* val) {
+    return ori_bool(val);
 }
 
 // Advanced string casts
@@ -662,6 +725,36 @@ double _double(const Variant<Args...>& var) {
 // ============================================================================
 // 5. STREAM OSTREAM INSERTION OPERATORS (Printing)
 // ============================================================================
+
+// Оголошення наперед, щоб вкладені типи (список словників, кортеж списків) бачили одне одного
+template <typename T>
+std::ostream& operator<<(std::ostream& os, const myArray<T>& arr);
+template <typename K, typename V>
+std::ostream& operator<<(std::ostream& os, const dict<K, V>& d);
+template <typename... Us>
+std::ostream& operator<<(std::ostream& os, const std::tuple<Us...>& t);
+
+template <typename K, typename V>
+std::ostream& operator<<(std::ostream& os, const dict<K, V>& d) {
+    os << "{";
+    bool prvy = true;
+    for (const auto& par : d) {
+        if (!prvy) os << ", ";
+        prvy = false;
+        os << par.first << ": " << par.second;
+    }
+    return os << "}";
+}
+
+template <typename... Us>
+std::ostream& operator<<(std::ostream& os, const std::tuple<Us...>& t) {
+    os << "(";
+    std::apply([&os](const auto&... prvky) {
+        size_t n = 0;
+        ((os << prvky << (++n < sizeof...(prvky) ? ", " : "")), ...);
+    }, t);
+    return os << ")";
+}
 
 template<typename T>
 std::ostream& operator<<(std::ostream& os, const myArray<T>& arr) {
@@ -777,11 +870,39 @@ bool is_tuple(const Variant<Args...>& var) {
 // 7. STANDARD RUNTIME UTILITIES
 // ============================================================================
 
-//String func
+// Повідомлення про помилку: як print, але в stderr
+inline void print_chyba(const std::string& text) {
+    std::cout.flush();
+    std::cerr << text << std::endl;
+}
 
+// Змінна середовища або "", якщо її немає
+inline std::string prostredie(const std::string& name) {
+    const char* hodnota = std::getenv(name.c_str());
+    return hodnota ? hodnota : "";
+}
 
-
-
+// Запускає програму і повертає її код завершення. Перший елемент — програма, далі аргументи.
+inline int spustit(const myArray<std::string>& prikaz) {
+    std::string text;
+    for (const auto& cast : prikaz) {
+        if (!text.empty()) text += " ";
+#ifdef _WIN32
+        text += "\"" + cast + "\"";
+#else
+        // В одинарних лапках оболонка нічого не змінює; саму лапку закриваємо й екрануємо
+        text += "'" + riadok_replace(cast, "'", "'\\''") + "'";
+#endif
+    }
+    std::cout.flush();
+#ifdef _WIN32
+    return std::system(("\"" + text + "\"").c_str());
+#else
+    int stav = std::system(text.c_str());
+    if (WIFSIGNALED(stav)) return 128 + WTERMSIG(stav);
+    return WEXITSTATUS(stav);
+#endif
+}
 
 // Range functions
 template <typename T>
@@ -802,14 +923,24 @@ public:
     Iterator begin() const { return Iterator{start_val, step_val}; }
     Iterator end() const { return Iterator{end_val, step_val}; }
 };
-// Перевантаження функцій для зручності
+// Цілі межі завжди знакові: size() повертає беззнакове число, і тоді i - 1 при i = 0
+// ставало б величезним
+template <typename T, bool = std::is_integral_v<T>>
+struct range_cislo { using type = T; };
 template <typename T>
-Range<T> range(T start, T end, T step = T(1)) {
-    return Range<T>(start, end, step);
+struct range_cislo<T, true> { using type = std::make_signed_t<T>; };
+
+// Перевантаження функцій для зручності; межі можуть бути різних типів: range(0, x.size())
+template <typename A, typename B, typename C = int>
+auto range(A start, B end, C step = 1) {
+    using T = std::common_type_t<typename range_cislo<A>::type,
+                                 typename range_cislo<B>::type,
+                                 typename range_cislo<C>::type>;
+    return Range<T>(static_cast<T>(start), static_cast<T>(end), static_cast<T>(step));
 }
-template <typename T>
-Range<T> range(T end) {
-    return Range<T>(T(0), end, T(1));
+template <typename B>
+auto range(B end) {
+    return range(0, end);
 }
 
 
@@ -848,6 +979,24 @@ public:
         float cislo;
         cin >> cislo;
         return cislo;
+    }
+    char scan_char(const string &text) {
+        cout << text;
+        return scan_char();
+    }
+    char scan_char() {
+        char znak = '\0';
+        cin >> znak;
+        return znak;
+    }
+    bool scan_bool(const string &text) {
+        cout << text;
+        return scan_bool();
+    }
+    bool scan_bool() {
+        string slovo;
+        cin >> slovo;
+        return slovo == "true" || slovo == "1";
     }
     string scan_string(const string &text) {
         string riadok;

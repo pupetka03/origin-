@@ -7,6 +7,9 @@ test/c_bin
 test/origin_bin_unopt
 test/c_bin_unopt
 
+# bootstrap.sh
+build/
+
 # Generated output files
 origin.cpp
 test/origin.cpp
@@ -40,6 +43,7 @@ o.ori
 test_bin
 tempCodeRunnerFile*
 *.ori
+!/self_hosted/*.ori
+!/tests/**/*.ori
 
-/self_hosted
 /docs_assets

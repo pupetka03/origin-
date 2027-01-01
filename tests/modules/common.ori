@@ -1,0 +1,4 @@
+typ Color() {
+    name -> string
+    baza Color(name) { nas.name = name }
+}

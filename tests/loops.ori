@@ -1,0 +1,21 @@
+# Цикли
+i = 0
+cykl i < 6 {
+    i = i + 1
+    jak i == 2 { continue }
+    jak i == 5 { break }
+    print(i)
+}
+takt k range(3) { print("k", k) }
+takt k range(10, 0, -4) { print(k) }
+names -> string = ["Київ", "Львів"]
+takt k range(0, names.size()) { print(k, names[k]) }
+takt n names { print(n) }
+total = 0
+takt a range(1, 4) {
+    takt b range(1, 4) {
+        jak a == b { continue }
+        total += a * b
+    }
+}
+print(total)

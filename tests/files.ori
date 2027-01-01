@@ -1,0 +1,19 @@
+# Файли
+path -> string = "origin_test_file.txt"
+f_out = f_open(path, "w")
+jak f_out.otkryty() {
+    f_out.zapis("перший")
+    f_out.novy_riadok()
+    f_out.zapis(2)
+    f_out.zakryty()
+}
+baza count(f -> File) -> int {
+    return f.citat_riadky().size()
+}
+f_in = f_open(path, "r")
+print(count(f_in))
+takt line f_in.citat_riadky() { print(">>", line) }
+print(f_in.citat_vse().size() > 0, subor_existuje(path), subor_existuje("немає"))
+later -> File
+later = f_open(path)
+print(later.citat_riadok())

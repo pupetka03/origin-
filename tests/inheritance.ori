@@ -1,0 +1,32 @@
+# Наслідування: дочірній клас стоїть перед батьківським навмисно
+typ Dog(Animal) {
+    breed -> string
+    baza Dog(name, breed) {
+        nas.name = name
+        nas.breed = breed
+    }
+    baza speak() { print(nas.name, "гав") }
+    baza legs() -> int { return 4 }
+}
+typ Animal() {
+    name -> string
+    baza Animal(name) { nas.name = name }
+    baza speak() { print(nas.name, "...") }
+    baza legs() -> int { return 0 }
+    baza info() { print(nas.name, nas.legs()) }
+}
+typ Puppy(Dog) {}                     # бере конструктор батька
+typ Bird(Animal) {
+    baza Bird() { name = "Папуга" }   # успадковане поле без nas
+}
+zoo -> Animal = [Dog("Рекс", "Вівчарка"), Animal("Хтось"), Puppy("Цуцик", "?"), Bird()]
+takt a zoo {
+    a.speak()
+    a.info()
+    jak is(a, Dog) {
+        d = cast(a, Dog)
+        print("порода", d.breed)
+    }
+}
+first = cast(zoo[1], Dog)
+print(first == nic, is(zoo[2], Puppy), is(zoo[0], Puppy))

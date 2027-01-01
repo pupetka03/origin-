@@ -1,0 +1,33 @@
+# nas як значення: дерево з посиланням на батька і ланцюжки викликів
+typ Node() {
+    name -> string
+    parent -> Node = nic
+    kids -> Node[]
+    baza Node(name) { nas.name = name }
+    baza add(k -> Node) {
+        k.parent = nas
+        nas.kids.append(k)
+        return nas
+    }
+    baza path() -> string {
+        jak nas.parent == nic { return nas.name }
+        return nas.parent.path() + "/" + nas.name
+    }
+}
+root = Node("root")
+leaf = Node("leaf")
+root.add(Node("a").add(leaf)).add(Node("b"))
+print(root.kids.size(), leaf.path(), leaf.parent.parent == root)
+
+typ Stack() {
+    items -> int[]
+    baza push(x -> int) { nas.items.append(x); return nas }
+    baza pop() -> int {
+        last = nas.items[nas.items.size() - 1]
+        nas.items.erase(nas.items.size() - 1)
+        return last
+    }
+}
+s = Stack()
+s.push(1).push(2).push(3)
+print(s.pop(), s.items)

@@ -1,0 +1,16 @@
+# Словники
+prices -> string:double = {{"apple", 25.5}, {"pear", 40.0}}
+empty -> int:string = {}
+prices["orange"] = 65.0
+prices["apple"] += 1
+print(prices, prices.size(), empty.empty())
+jak prices.has_key("cherry") { print("yes") } inak { print("no") }
+prices.erase("pear")
+takt item prices { print(item.first, item.second, item.first.size()) }
+groups -> string:int[] = {}
+groups["a"] = [1, 2]
+groups["a"].append(3)
+print(groups, groups["a"].size())
+deep -> dict[string, dict[string, int]] = {}
+deep["x"]["y"] = 5
+print(deep["x"]["y"])

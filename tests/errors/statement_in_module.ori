@@ -1,0 +1,2 @@
+# modules/noisy.ori, рядок 2): у модулі можуть бути лише функції, класи та змінні
+vkluci "../modules/noisy"

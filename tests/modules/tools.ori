@@ -1,0 +1,9 @@
+import shapes
+import common
+import tools
+limit -> int = 10
+baza paint(s -> shapes.Shape, c -> common.Color) { s.color = c }
+baza double_it(x) {
+    jak x > limit { return limit }
+    return x * 2
+}

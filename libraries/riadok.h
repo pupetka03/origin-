@@ -12,6 +12,7 @@ private:
     std::fstream subor;
 
 public:
+    File() = default; // ще не відкритий файл: f -> File
     File(std::string name, std::string mode = "r") : name(name), mode(mode) {
         otkryty();
     }
@@ -59,6 +60,8 @@ public:
         return content;
     }
 
+    std::string citat_vse() { return citat(); }
+
     // Reads the next single line
     std::string citat_riadok() {
         std::string line;
@@ -101,6 +104,11 @@ public:
         zakryty();
     }
 };
+
+// Чи є такий файл (без повідомлення про помилку)
+inline bool subor_existuje(const std::string& name) {
+    return std::ifstream(name).good();
+}
 
 // f_open helper
 inline File f_open(std::string name, std::string mode = "r") {

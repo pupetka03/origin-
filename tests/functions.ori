@@ -1,0 +1,59 @@
+# Функції: порядок оголошення не важливий
+baza main() {
+    print(later(4), typed(2, "x"))
+    print(fact(5), even(10))
+    print(add(1, 2), add("a", string("b")))
+    s, p = both(3, 4)
+    print(s, p)
+}
+baza later(x) {
+    return helper(x) * 2
+}
+baza helper(x) {
+    return x + 1
+}
+baza typed(n -> int, s -> string) -> string {
+    res -> string = ""
+    takt i range(n) { res = res + s }
+    return res
+}
+baza fact(n -> int) -> int {
+    jak n < 2 { return 1 }
+    return n * fact(n - 1)
+}
+# взаємна рекурсія: тип результату вказано
+baza even(n -> int) -> bool {
+    jak n == 0 { return true }
+    return odd(n - 1)
+}
+baza odd(n -> int) -> bool {
+    jak n == 0 { return false }
+    return even(n - 1)
+}
+baza add(a, b) { return a + b }
+baza both(a, b) { return a + b, max(a, b) }
+baza quiet(x -> int) {
+    jak x > 1 { return }
+    print("small", x)
+}
+baza numbers() -> int[] { return [1, 2, 3] }
+baza sum(xs -> int[]) -> int {
+    total = 0
+    takt x xs { total += x }
+    return total
+}
+baza many(
+    a -> int,
+    b -> int
+) -> int {
+    return (a -
+        b)
+}
+main()
+quiet(1)
+quiet(2)
+print(numbers(), sum([4, 5]), sum(numbers()))
+print(many(
+    10,
+    3
+))

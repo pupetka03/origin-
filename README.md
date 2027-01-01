@@ -21,6 +21,7 @@
 * **Protected Identifiers** / Захист від колізій — names starting with `_` are forbidden to protect transpiler keywords.
 * **Blazing Fast** / Блискавична швидкість — transpiles directly to C++17 with `-O3` optimizations.
 * **One-step Run** / Запуск в один крок — automated build and execution script.
+* **Self-hosted** / Компілює сама себе — the compiler is written in Origin++ (`self_hosted/`).
 
 ---
 
@@ -45,6 +46,13 @@ d = &x
 
 print(x, *d)
 
+```
+
+Присвоєння з операцією та кілька змінних одразу:
+```python
+x += 5            # також -=  *=  /=  %=
+a, b = 1, 2
+a, b = b, a       # обмін значеннями
 ```
 
 ### 2. Boolean Logic & Branching / Логіка та Розгалуження
@@ -202,19 +210,18 @@ baza process(data, format -> string) {
 }
 ```
 
-**For class-typed parameters**: when you pass an object of a class, you **must** annotate its type so the transpiler correctly generates `->` (pointer access) instead of `.` (value access):
+**For class-typed parameters**: an annotation is optional, `target.name` works either way. Annotate the type when the method is overridden in child classes: C++ cannot make a method with untyped parameters virtual.
 
-**Для параметрів-класів**: коли параметр — об'єкт класу, **обов'язково** вказуйте тип, щоб транспілер генерував `->` замість `.`:
+**Для параметрів-класів**: тип вказувати не обов'язково, `target.name` працює і без нього. Вказуйте його, якщо метод перевизначається в дочірніх класах: метод із параметрами без типу C++ не може зробити віртуальним. Компілятор попередить про такий випадок.
 
 ```python
 typ Character() {
     name -> string
     hp -> int = 100
 
-    # Without annotation, target.name would fail! / Без анотації target.name не спрацює!
     baza attack(target -> Character) {
         print(nas.name, " атакує ", target.name)
-        target.take_damage(10)
+        target.hp -= 10
     }
 }
 ```
@@ -300,7 +307,7 @@ typ Developer(People) {
         nas.xx = xx
     }
 
-    # Class method / Метод класу (automatically virtual if no parameters)
+    # Class method / Метод класу (automatically virtual, if its parameters have types)
     baza info() {
         print("Розробник: ", nas.x, " Рівень: ", nas.xx)
     }
@@ -313,6 +320,9 @@ dev = Developer("Origin++ Creator", 10)
 print("Стаж: ", dev.xx)
 dev.info()
 ```
+
+`nas` можна передати далі або повернути як звичайний об'єкт: `kid.parent = nas`, `return nas`.
+Клас без власного конструктора бере конструктор батьківського.
 
 ### 10. Variant Operations & Indexing / Робота з Variant-типами та Індексація
 
@@ -411,6 +421,9 @@ import helper
 helper.say_hello()  # Transpiles to helper::say_hello() namespace call
 ```
 
+Модуль шукається поруч із файлом, що його імпортує, потім у поточній папці, `self_hosted/` та `libraries/`.
+Для файлу в іншій папці: `vkluci "modules/helper"`. Кожен модуль підключається один раз.
+
 ### 15. Console Input / Консольний ввід (`console`)
 Origin++ provides a built-in `console` object for reading user input from the terminal:
 
@@ -456,25 +469,69 @@ jak is_space(' ') {
 }
 ```
 
+### 17. Running Programs / Запуск інших програм
+```python
+code = spustit(["ls", "-l"])         # запустити й отримати код завершення
+home = prostredie("HOME")            # змінна середовища, "" якщо її немає
+print_chyba("Щось пішло не так")     # як print, але в stderr
+jak subor_existuje("data.txt") { print("файл є") }
+exit(1)                              # завершити програму з кодом 1
+```
+
 ---
 
 ## 🛠️ Getting Started / Як запустити
 
-The compiler binary `origin` acts as a unified compiler driver. You can transpile, compile, and run your code in one step:
-
-Компілятор `origin` працює як універсальний драйвер. Ви можете транспілювати, збирати та запускати код в один крок:
+Потрібен лише компілятор C++17 (`clang++` або `g++`).
 
 ```bash
 # Clone the repository / Склонуйте репозиторій
-git clone <repository-url>
-cd origin++
+git clone https://github.com/pupetka03/origin-.git
+cd origin-
 
-# Compile the compiler itself (if needed) / Зібрати компілятор
-clang++ -std=c++17 main.cpp lexer/src/lexer.cpp Interpreter/interpreter.cpp -o origin
+# Build the compiler / Зберіть компілятор (з'явиться програма ./origin)
+./bootstrap.sh
 
-# 1. Transpile only / Тільки транспіляція в C++
-./origin program.ori
-
-# 2. Transpile, compile, and run with arguments / Скомпілювати та запустити з аргументами
+# Compile and run / Зібрати та запустити з аргументами
 ./origin program.ori -r -- arg1 arg2
+
+# Build an optimized binary / Зібрати оптимізовану програму
+./origin program.ori -o program
+
+# Transpile only / Тільки перекласти в C++ (origin.cpp)
+./origin program.ori
+```
+
+`./run.sh program.ori` робить те саме, що `-r`, і сам перезбирає компілятор, якщо його код змінився.
+
+Помилки в програмі компілятор показує з файлом і рядком:
+
+```
+Помилка (program.ori, рядок 3): в умові стоїть '=' (присвоєння). Для порівняння потрібно '=='
+```
+
+---
+
+## 🔁 Self-hosting / Як мова компілює сама себе
+
+Компілятор Origin++ написаний на Origin++ і лежить у `self_hosted/`:
+
+| Файл | Що робить |
+|---|---|
+| `lexer.ori` | розбиває текст програми на токени |
+| `parser.ori` | будує з токенів дерево програми |
+| `interpreter.ori` | виводить типи й перекладає дерево в C++ |
+| `main.ori` | командний рядок: `-r`, `-o`, довідка |
+
+`./bootstrap.sh` збирає його у три кроки:
+
+1. компілятор на C++ (`main.cpp`) збирає перше покоління;
+2. перше покоління збирає друге — тут мова вже компілює сама себе;
+3. друге покоління перекладає себе ще раз, і скрипт перевіряє, що код C++ збігся байт у байт.
+
+Компілятор на C++ потрібен лише для першого кроку. Нові можливості мови додавайте в `self_hosted/`, але сам код у цій папці має лишатися зрозумілим і для C++-компілятора.
+
+```bash
+# Усі тести: tests/*.ori порівнюються з *.out, tests/errors/ перевіряє повідомлення про помилки
+tests/run_tests.sh
 ```

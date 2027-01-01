@@ -1,0 +1,12 @@
+import common
+typ Shape() {
+    color -> common.Color = common.Color("white")
+    baza area() -> int { return 0 }
+}
+typ Square(Shape) {
+    side -> int
+    baza Square(side) { nas.side = side }
+    baza area() -> int { return square(nas.side) }
+}
+baza show(s -> Square) { print("квадрат", s.side, s.area()) }
+baza square(x) { return x * x }

@@ -1,0 +1,21 @@
+# Рядки та символи
+s -> string = "вона сказала \"привіт\" # не коментар"
+print(s)
+print("\"", 'a', '\'', '"', "\\", "a\tb")
+c = '('
+jak (c == '(') ta (c != ')') ta (c != '{') {
+    print("дужка")
+}
+word -> string = "origin"
+print(word.size(), word.substr(0, 3), word[0], word.find("gi"))
+print(word + "++" + '!' + string(4) + string(true) + string('x'))
+t = "літерал"
+print(t.size() > 0, "abc".size())
+print(int("42") + 1, double("2.5") * 2, float("1.5"), bool("false"), int(3.9))
+print(is_digit('5'), is_alpha('5'), is_space(' '), is_alnum("a"))
+takt part riadok_split("a,b,c", ",") {
+    print(part.size(), part)
+}
+print(riadok_replace("a-b-c", "-", "+"), "[" + riadok_trim("  x ") + "]")
+name = "Ihor"
+print(name + "!", "a" + "b", "a" + 'b', name == "Ihor", "x" != name)

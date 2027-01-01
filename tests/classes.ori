@@ -1,0 +1,46 @@
+# Класи, які посилаються один на одного
+typ Player() {
+    name -> string
+    hp -> int = 100
+    enemies -> Enemy[]
+    baza Player(name) { nas.name = name }
+    baza hit(e -> Enemy) {
+        e.hp -= 30
+        e.last = nas.name
+        nas.enemies.append(e)
+        return e.hp
+    }
+    baza show() {
+        takt e nas.enemies { print(nas.name, "б'є", e.name, e.hp) }
+        print(hp, name)              # поля видно і без nas
+        hp = hp - 1
+        print(nas.hp)
+    }
+}
+typ Enemy() {
+    name -> string = "Orc"
+    last -> string
+    hp -> int
+    target -> Player = nic
+    baza Enemy() { nas.hp = 50 }     # конструктор без параметрів
+    baza find_target(p -> Player) {
+        nas.target = p
+        nas.target.hp = nas.target.hp - 5
+    }
+}
+baza make(name) -> Player { return Player(name) }
+baza rename(x, name) { x.name = name }   # параметр без типу теж працює
+
+p = make("Ihor")
+e = Enemy()
+print(p.hit(e), e.last)
+e.find_target(p)
+p.show()
+rename(e, "Troll")
+print(e.name, e.target.name, e.target.enemies[0].name)
+team -> Player = [make("A"), Player("B")]
+team[1].hp = 1
+team[0].enemies.append(Enemy())
+print(team[0].name, team[1].hp, team[0].enemies.size(), team[0].enemies[0].hp)
+nobody -> Player = nic
+jak nobody == nic { print("nic") }

@@ -1,0 +1,10 @@
+# Аргументи командного рядка і код завершення; запускається з аргументами: a "b c"
+print(arg.size())
+takt k range(1, arg.size()) { print(arg[k]) }
+name = console.scan_string("ім'я: ")
+n = console.scan_int()
+ok = console.scan_bool()
+c = console.scan_char()
+print(name, n + 1, ok, c)
+prikaz -> string[] = ["sh", "-c", "exit 3"]
+print(spustit(prikaz))
